@@ -1,6 +1,15 @@
 package com.soundbridge.music.ui.screens
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,44 +24,194 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.soundbridge.music.data.TrackEntity
 import com.soundbridge.music.importer.MusicSource
 import com.soundbridge.music.player.PlayerUiState
-import com.soundbridge.music.ui.theme.accentColor
+import com.soundbridge.music.ui.theme.NothingBorder
+import com.soundbridge.music.ui.theme.NothingElevated
+import com.soundbridge.music.ui.theme.NothingMuted
+import com.soundbridge.music.ui.theme.NothingRed
+import com.soundbridge.music.ui.theme.NothingSurface
+import com.soundbridge.music.ui.theme.NothingWhite
+
+@Composable
+fun LedDot(
+    color: Color = NothingRed,
+    size: Dp = 7.dp,
+    pulsing: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val alphaValue = if (pulsing) {
+        val transition = rememberInfiniteTransition(label = "ledPulse")
+        val animated by transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.25f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 750, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "ledAlpha"
+        )
+        animated
+    } else 1f
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .alpha(alphaValue)
+            .clip(CircleShape)
+            .background(color)
+    )
+}
 
 @Composable
 fun SourceBadge(source: MusicSource, modifier: Modifier = Modifier) {
-    val accent = source.accentColor()
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(accent.copy(alpha = 0.16f))
+            .clip(RoundedCornerShape(999.dp))
+            .background(NothingElevated)
+            .border(1.dp, NothingBorder, RoundedCornerShape(999.dp))
             .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
         Text(
-            text = source.shortLabel,
+            text = source.shortLabel.uppercase(),
             style = MaterialTheme.typography.labelSmall,
-            color = accent,
+            color = NothingWhite,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )
+    }
+}
+
+@Composable
+fun DotMatrixProgressBar(
+    ratio: Float,
+    dotCount: Int = 10,
+    modifier: Modifier = Modifier
+) {
+    val clamped = ratio.coerceIn(0f, 1f)
+    val litCount = (clamped * dotCount).toInt().coerceIn(0, dotCount)
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        for (i in 0 until dotCount) {
+            LedDot(
+                color = if (i < litCount) NothingRed else NothingBorder,
+                size = 7.dp
+            )
+        }
+    }
+}
+
+@Composable
+fun DotMatrixVinylDisc(
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val transition = rememberInfiniteTransition(label = "vinylSpin")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 9000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "vinylAngle"
+    )
+
+    Box(
+        modifier = modifier
+            .size(196.dp)
+            .clip(CircleShape)
+            .background(NothingSurface)
+            .border(1.dp, NothingBorder, CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(
+            modifier = Modifier
+                .size(178.dp)
+                .graphicsLayer {
+                    rotationZ = if (isPlaying) angle else 0f
+                }
+        ) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val maxR = size.minDimension / 2f
+
+            drawCircle(
+                color = NothingBorder,
+                radius = maxR * 0.92f,
+                center = center,
+                style = Stroke(
+                    width = 1.5.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 12f)),
+                    cap = StrokeCap.Round
+                )
+            )
+            drawCircle(
+                color = NothingMuted,
+                radius = maxR * 0.72f,
+                center = center,
+                style = Stroke(
+                    width = 2.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 16f)),
+                    cap = StrokeCap.Round
+                )
+            )
+            drawCircle(
+                color = NothingWhite.copy(alpha = 0.7f),
+                radius = maxR * 0.52f,
+                center = center,
+                style = Stroke(
+                    width = 2.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(2f, 14f)),
+                    cap = StrokeCap.Round
+                )
+            )
+            drawCircle(
+                color = NothingBorder,
+                radius = maxR * 0.34f,
+                center = center,
+                style = Stroke(
+                    width = 2.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 9f)),
+                    cap = StrokeCap.Round
+                )
+            )
+            // Nothing Red spindle hub
+            drawCircle(color = NothingRed, radius = maxR * 0.16f, center = center)
+            drawCircle(color = Color.Black, radius = maxR * 0.045f, center = center)
+            // Spinning LED marker dot
+            drawCircle(
+                color = NothingRed,
+                radius = 4.dp.toPx(),
+                center = Offset(center.x, center.y - maxR * 0.72f)
+            )
+        }
     }
 }
 
@@ -64,15 +223,10 @@ fun TrackRow(
     onOpenSource: () -> Unit,
     trailingAction: (@Composable () -> Unit)? = null
 ) {
-    val containerColor = if (isCurrent) {
-        MaterialTheme.colorScheme.surfaceVariant
-    } else {
-        MaterialTheme.colorScheme.surface
-    }
-
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = containerColor,
+        shape = RoundedCornerShape(18.dp),
+        color = if (isCurrent) NothingElevated else NothingSurface,
+        border = BorderStroke(1.dp, if (isCurrent) NothingWhite else NothingBorder),
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onPlay)
@@ -85,15 +239,20 @@ fun TrackRow(
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(track.source.accentColor().copy(alpha = 0.18f)),
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(NothingElevated)
+                    .border(1.dp, NothingBorder, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.MusicNote,
-                    contentDescription = null,
-                    tint = track.source.accentColor()
+                LedDot(
+                    color = when {
+                        isCurrent -> NothingRed
+                        track.isPlayableLocally -> NothingRed
+                        else -> NothingMuted.copy(alpha = 0.55f)
+                    },
+                    size = 7.dp,
+                    pulsing = isCurrent
                 )
             }
 
@@ -101,51 +260,42 @@ fun TrackRow(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = track.title,
+                    text = track.title.uppercase(),
                     style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                    color = NothingWhite
                 )
                 Spacer(modifier = Modifier.height(2.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    SourceBadge(source = track.source)
-                    Text(
-                        text = buildString {
-                            append(track.artist)
-                            if (track.isPlayableLocally && track.source != MusicSource.LOCAL) {
-                                append(" • Local Match")
-                            }
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Text(
+                    text = "${track.artist.uppercase()} // ${track.source.shortLabel.uppercase()}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NothingMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            if (track.durationMs > 0) {
-                Text(
-                    text = formatDuration(track.durationMs),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
             trailingAction?.invoke()
 
-            IconButton(onClick = if (track.isPlayableLocally) onPlay else onOpenSource) {
-                Icon(
-                    imageVector = if (track.isPlayableLocally) Icons.Rounded.PlayArrow else Icons.Rounded.OpenInNew,
-                    contentDescription = if (track.isPlayableLocally) "Play local file" else "Open in ${track.source.displayName}",
-                    tint = if (track.isPlayableLocally) MaterialTheme.colorScheme.primary else track.source.accentColor()
+            Column(
+                horizontalAlignment = Alignment.End,
+                modifier = Modifier.clickable(onClick = if (track.isPlayableLocally) onPlay else onOpenSource)
+            ) {
+                if (track.durationMs > 0) {
+                    Text(
+                        text = formatDuration(track.durationMs),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NothingWhite
+                    )
+                }
+                Text(
+                    text = if (track.isPlayableLocally) "LOCAL" else "LINK ↗",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (track.isPlayableLocally) NothingWhite else NothingMuted
                 )
             }
         }
@@ -159,73 +309,67 @@ fun MiniPlayerBar(
     onOpenNowPlaying: () -> Unit
 ) {
     val track = playerState.currentTrack ?: return
-    val progress = if (playerState.durationMs > 0) {
-        (playerState.positionMs.toFloat() / playerState.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else 0f
 
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        tonalElevation = 6.dp,
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onOpenNowPlaying)
+            .padding(horizontal = 14.dp, vertical = 6.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp),
-                color = track.source.accentColor(),
-                trackColor = MaterialTheme.colorScheme.outline
-            )
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = NothingSurface,
+            border = BorderStroke(1.dp, NothingBorder),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onOpenNowPlaying)
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
-                        .background(track.source.accentColor().copy(alpha = 0.2f)),
+                        .background(NothingElevated)
+                        .border(1.dp, NothingBorder, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        tint = track.source.accentColor(),
-                        modifier = Modifier.size(20.dp)
+                    LedDot(
+                        color = if (playerState.isPlaying || !track.isPlayableLocally) NothingRed else NothingMuted,
+                        size = 8.dp,
+                        pulsing = playerState.isPlaying
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = track.title,
+                        text = track.title.uppercase(),
                         style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
+                        color = NothingWhite,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = track.artist,
+                        text = (playerState.statusBanner ?: "${track.artist} // ${if (track.isPlayableLocally) "LOCAL" else "LINK"}").uppercase(),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = NothingMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (!playerState.statusBanner.isNullOrBlank()) {
-                        Text(
-                            text = playerState.statusBanner,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
                 }
-                IconButton(onClick = onTogglePlayPause) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(NothingWhite)
+                        .clickable(onClick = onTogglePlayPause),
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(
                         imageVector = when {
                             track.isPlayableLocally && playerState.isPlaying -> Icons.Rounded.Pause
@@ -233,7 +377,8 @@ fun MiniPlayerBar(
                             else -> Icons.Rounded.OpenInNew
                         },
                         contentDescription = "Play or open track",
-                        tint = MaterialTheme.colorScheme.primary
+                        tint = Color.Black,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -245,5 +390,5 @@ fun formatDuration(durationMs: Long): String {
     val totalSeconds = (durationMs / 1000L).coerceAtLeast(0L)
     val minutes = totalSeconds / 60L
     val seconds = totalSeconds % 60L
-    return "%d:%02d".format(minutes, seconds)
+    return "%02d:%02d".format(minutes, seconds)
 }

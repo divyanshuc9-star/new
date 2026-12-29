@@ -4,51 +4,130 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.soundbridge.music.importer.MusicSource
 
-val ObsidianBg = Color(0xFF0B0E14)
-val SurfaceDark = Color(0xFF141923)
-val SurfaceElevated = Color(0xFF1D2432)
-val BrandPrimary = Color(0xFF5EEAD4) // Electric Teal
-val BrandSecondary = Color(0xFF818CF8) // Indigo Accent
-val TextPrimary = Color(0xFFF3F4F6)
-val TextMuted = Color(0xFF9CA3AF)
-
-val SpotifyGreen = Color(0xFF1DB954)
-val AmazonCyan = Color(0xFF00A8E1)
-val ApplePink = Color(0xFFFA2D48)
-val YouTubeRed = Color(0xFFFF0033)
-val LocalAmber = Color(0xFFF59E0B)
+// Nothing OS OLED Monochrome Palette
+val NothingBlack = Color(0xFF000000)
+val NothingSurface = Color(0xFF0E0E0E)
+val NothingElevated = Color(0xFF161616)
+val NothingBorder = Color(0xFF262626)
+val NothingWhite = Color(0xFFF4F4F2)
+val NothingMuted = Color(0xFF848484)
+val NothingRed = Color(0xFFD71921)
 
 fun MusicSource.accentColor(): Color = when (this) {
-    MusicSource.SPOTIFY -> SpotifyGreen
-    MusicSource.AMAZON_MUSIC -> AmazonCyan
-    MusicSource.APPLE_MUSIC -> ApplePink
-    MusicSource.YOUTUBE_MUSIC -> YouTubeRed
-    MusicSource.LOCAL -> LocalAmber
-    MusicSource.UNKNOWN -> BrandSecondary
+    MusicSource.LOCAL -> NothingWhite
+    MusicSource.AMAZON_MUSIC -> NothingRed
+    MusicSource.SPOTIFY -> NothingWhite
+    MusicSource.APPLE_MUSIC -> NothingRed
+    MusicSource.YOUTUBE_MUSIC -> NothingRed
+    MusicSource.UNKNOWN -> NothingMuted
 }
 
-private val SoundBridgeDarkColors = darkColorScheme(
-    primary = BrandPrimary,
-    onPrimary = Color(0xFF042F2E),
-    secondary = BrandSecondary,
-    onSecondary = Color.White,
-    background = ObsidianBg,
-    onBackground = TextPrimary,
-    surface = SurfaceDark,
-    onSurface = TextPrimary,
-    surfaceVariant = SurfaceElevated,
-    onSurfaceVariant = TextMuted,
-    outline = Color(0xFF2E384D)
+/**
+ * Draws the subtle Nothing OS dot-matrix grid pattern across OLED black backgrounds.
+ */
+fun Modifier.dotGridBackground(
+    dotColor: Color = Color(0x16FFFFFF),
+    spacing: Dp = 14.dp,
+    radius: Dp = 1.dp
+): Modifier = drawBehind {
+    val stepPx = spacing.toPx()
+    val radiusPx = radius.toPx()
+    if (stepPx <= 0f) return@drawBehind
+    var y = stepPx / 2f
+    while (y < size.height) {
+        var x = stepPx / 2f
+        while (x < size.width) {
+            drawCircle(color = dotColor, radius = radiusPx, center = Offset(x, y))
+            x += stepPx
+        }
+        y += stepPx
+    }
+}
+
+private val NothingTypography = Typography(
+    headlineSmall = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        letterSpacing = 1.8.sp
+    ),
+    titleMedium = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Bold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 1.1.sp
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        letterSpacing = 0.6.sp
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
+        letterSpacing = 0.5.sp
+    ),
+    bodySmall = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Normal,
+        fontSize = 11.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.4.sp
+    ),
+    labelSmall = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Medium,
+        fontSize = 10.sp,
+        lineHeight = 14.sp,
+        letterSpacing = 1.0.sp
+    )
+)
+
+private val NothingDarkColors = darkColorScheme(
+    primary = NothingWhite,
+    onPrimary = NothingBlack,
+    primaryContainer = NothingElevated,
+    onPrimaryContainer = NothingWhite,
+    secondary = NothingRed,
+    onSecondary = NothingWhite,
+    secondaryContainer = Color(0xFF221112),
+    onSecondaryContainer = NothingWhite,
+    background = NothingBlack,
+    onBackground = NothingWhite,
+    surface = NothingSurface,
+    onSurface = NothingWhite,
+    surfaceVariant = NothingElevated,
+    onSurfaceVariant = NothingMuted,
+    outline = NothingBorder,
+    error = NothingRed,
+    onError = NothingWhite,
+    errorContainer = Color(0xFF2A0C0E),
+    onErrorContainer = Color(0xFFFFB4AB)
 )
 
 @Composable
 fun SoundBridgeTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = SoundBridgeDarkColors,
-        typography = Typography(),
+        colorScheme = NothingDarkColors,
+        typography = NothingTypography,
         content = content
     )
 }

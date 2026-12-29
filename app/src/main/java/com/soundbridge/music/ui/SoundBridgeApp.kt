@@ -5,7 +5,10 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,33 +17,29 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.UploadFile
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,20 +54,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.soundbridge.music.importer.MusicSource
+import com.soundbridge.music.ui.screens.DotMatrixVinylDisc
 import com.soundbridge.music.ui.screens.ImportScreen
 import com.soundbridge.music.ui.screens.LibraryScreen
 import com.soundbridge.music.ui.screens.MiniPlayerBar
 import com.soundbridge.music.ui.screens.PlaylistsScreen
 import com.soundbridge.music.ui.screens.SourceBadge
 import com.soundbridge.music.ui.screens.formatDuration
-import com.soundbridge.music.ui.theme.accentColor
+import com.soundbridge.music.ui.theme.NothingBlack
+import com.soundbridge.music.ui.theme.NothingBorder
+import com.soundbridge.music.ui.theme.NothingMuted
+import com.soundbridge.music.ui.theme.NothingRed
+import com.soundbridge.music.ui.theme.NothingSurface
+import com.soundbridge.music.ui.theme.NothingWhite
+import com.soundbridge.music.ui.theme.dotGridBackground
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -120,33 +126,57 @@ fun SoundBridgeApp(viewModel: MainViewModel) {
     }
 
     Scaffold(
+        containerColor = NothingBlack,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            Column {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(NothingBlack)
+                    .navigationBarsPadding()
+            ) {
                 MiniPlayerBar(
                     playerState = playerState,
                     onTogglePlayPause = viewModel::togglePlayPause,
                     onOpenNowPlaying = { showNowPlaying = true }
                 )
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                    NavigationBarItem(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        icon = { Icon(Icons.Rounded.LibraryMusic, contentDescription = "Library") },
-                        label = { Text("Library") }
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                        icon = { Icon(Icons.Rounded.UploadFile, contentDescription = "Import") },
-                        label = { Text("Import") }
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == 2,
-                        onClick = { selectedTab = 2 },
-                        icon = { Icon(Icons.Rounded.QueueMusic, contentDescription = "Playlists") },
-                        label = { Text("Playlists") }
-                    )
+                Surface(
+                    color = NothingSurface,
+                    border = BorderStroke(1.dp, NothingBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val navItems = listOf(0 to "LIB", 1 to "IMP", 2 to "LISTS")
+                        navItems.forEach { (index, label) ->
+                            val selected = selectedTab == index
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (selected) NothingWhite else Color.Transparent)
+                                    .border(
+                                        1.dp,
+                                        if (selected) NothingWhite else NothingBorder,
+                                        RoundedCornerShape(999.dp)
+                                    )
+                                    .clickable { selectedTab = index }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selected) Color.Black else NothingMuted
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -154,6 +184,7 @@ fun SoundBridgeApp(viewModel: MainViewModel) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .dotGridBackground()
                 .padding(padding)
         ) {
             when (selectedTab) {
@@ -204,147 +235,126 @@ fun SoundBridgeApp(viewModel: MainViewModel) {
 
         ModalBottomSheet(
             onDismissRequest = { showNowPlaying = false },
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = NothingBlack
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                    .dotGridBackground()
+                    .padding(horizontal = 24.dp, vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(200.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    track.source.accentColor().copy(alpha = 0.7f),
-                                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
-                                )
-                            )
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(84.dp)
-                    )
-                }
+                SourceBadge(source = track.source)
+                Spacer(Modifier.height(18.dp))
+
+                DotMatrixVinylDisc(isPlaying = track.isPlayableLocally && playerState.isPlaying)
 
                 Spacer(Modifier.height(20.dp))
-                SourceBadge(source = track.source)
-                Spacer(Modifier.height(10.dp))
                 Text(
-                    text = track.title,
+                    text = track.title.uppercase(),
                     style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
+                    color = NothingWhite,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(Modifier.height(4.dp))
                 Text(
-                    text = track.artist,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = "${track.artist.uppercase()} // ${if (track.isPlayableLocally) "LOCAL MATCH" else "APP HANDOFF"}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NothingMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (!playerState.statusBanner.isNullOrBlank()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = playerState.statusBanner.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
 
                 if (playerState.durationMs > 0 && track.isPlayableLocally) {
                     Spacer(Modifier.height(16.dp))
-                    val safeDuration = playerState.durationMs.toFloat().coerceAtLeast(1f)
                     Slider(
-                        value = displayedPositionMs.toFloat().coerceIn(0f, safeDuration),
-                        onValueChange = { value ->
+                        value = displayedPositionMs.toFloat().coerceIn(0f, playerState.durationMs.toFloat()),
+                        onValueChange = {
                             isDraggingSlider = true
-                            sliderPosition = value
+                            sliderPosition = it
                         },
                         onValueChangeFinished = {
                             isDraggingSlider = false
                             viewModel.seekTo(sliderPosition.toLong())
                         },
-                        valueRange = 0f..safeDuration
+                        valueRange = 0f..playerState.durationMs.toFloat(),
+                        colors = SliderDefaults.colors(
+                            thumbColor = NothingRed,
+                            activeTrackColor = NothingRed,
+                            inactiveTrackColor = NothingBorder
+                        )
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(formatDuration(displayedPositionMs), style = MaterialTheme.typography.labelSmall)
-                        Text(formatDuration(playerState.durationMs), style = MaterialTheme.typography.labelSmall)
+                        Text(formatDuration(displayedPositionMs), style = MaterialTheme.typography.labelSmall, color = NothingMuted)
+                        Text(formatDuration(playerState.durationMs), style = MaterialTheme.typography.labelSmall, color = NothingMuted)
                     }
                 }
 
-                if (track.isPlayableLocally && playerState.queue.size > 1) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Queue ${playerState.currentIndex + 1} of ${playerState.queue.size}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(20.dp))
                 if (track.isPlayableLocally) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(
-                            onClick = viewModel::skipPrevious,
-                            enabled = playerState.hasPrevious || playerState.positionMs > 3_000L
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(CircleShape)
+                                .background(NothingSurface)
+                                .border(1.dp, NothingBorder, CircleShape)
+                                .clickable(onClick = viewModel::skipPrevious),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SkipPrevious,
-                                contentDescription = "Previous track",
-                                modifier = Modifier.size(36.dp)
-                            )
+                            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = NothingWhite)
                         }
-                        Spacer(Modifier.width(12.dp))
-                        Button(
-                            onClick = viewModel::togglePlayPause,
-                            modifier = Modifier.weight(1f)
+                        Box(
+                            modifier = Modifier
+                                .size(66.dp)
+                                .clip(CircleShape)
+                                .background(NothingWhite)
+                                .clickable(onClick = viewModel::togglePlayPause),
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = if (playerState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = null
+                                contentDescription = "Play/Pause",
+                                tint = Color.Black,
+                                modifier = Modifier.size(30.dp)
                             )
-                            Spacer(Modifier.width(8.dp))
-                            Text(if (playerState.isPlaying) "Pause" else "Play Local")
                         }
-                        Spacer(Modifier.width(12.dp))
-                        IconButton(
-                            onClick = viewModel::skipNext,
-                            enabled = playerState.hasNext
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(CircleShape)
+                                .background(NothingSurface)
+                                .border(1.dp, NothingBorder, CircleShape)
+                                .clickable(onClick = viewModel::skipNext),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SkipNext,
-                                contentDescription = "Next track",
-                                modifier = Modifier.size(36.dp)
-                            )
+                            Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = NothingWhite)
                         }
                     }
+                    Spacer(Modifier.height(14.dp))
                 }
 
-                if (track.source != MusicSource.LOCAL && track.source != MusicSource.UNKNOWN) {
-                    Spacer(Modifier.height(10.dp))
+                if (track.source != MusicSource.LOCAL) {
                     OutlinedButton(
                         onClick = { viewModel.openInSourceApp(track) },
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, NothingBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Rounded.OpenInNew, contentDescription = null)
+                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, tint = NothingWhite)
                         Spacer(Modifier.width(8.dp))
-                        Text("Open in ${track.source.shortLabel}")
+                        Text(
+                            "OPEN IN ${track.source.shortLabel.uppercase()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NothingWhite
+                        )
                     }
                 }
                 Spacer(Modifier.height(24.dp))

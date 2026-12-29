@@ -6,8 +6,13 @@ import android.os.Build
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,15 +36,14 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,6 +53,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +62,12 @@ import androidx.compose.ui.unit.dp
 import com.soundbridge.music.importer.MusicSource
 import com.soundbridge.music.importer.PlaylistUrlParser
 import com.soundbridge.music.ui.ImportStatus
+import com.soundbridge.music.ui.theme.NothingBorder
+import com.soundbridge.music.ui.theme.NothingElevated
+import com.soundbridge.music.ui.theme.NothingMuted
+import com.soundbridge.music.ui.theme.NothingRed
+import com.soundbridge.music.ui.theme.NothingSurface
+import com.soundbridge.music.ui.theme.NothingWhite
 
 @Composable
 fun ImportScreen(
@@ -112,39 +124,57 @@ fun ImportScreen(
         Manifest.permission.READ_EXTERNAL_STORAGE
     }
 
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = NothingWhite,
+        unfocusedBorderColor = NothingBorder,
+        focusedContainerColor = NothingElevated,
+        unfocusedContainerColor = NothingElevated,
+        focusedTextColor = NothingWhite,
+        unfocusedTextColor = NothingWhite,
+        cursorColor = NothingRed
+    )
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            text = "Import Music",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = "Bring your Amazon Music, Spotify, Apple Music, or YouTube Music playlists into SoundBridge. Because streaming audio is DRM-protected, SoundBridge imports playlist metadata and matches tracks to your local audio files for offline playback.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            Column {
+                Text(
+                    text = "SOURCE // BRIDGE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NothingMuted
+                )
+                Text(
+                    text = "IMPORT",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = NothingWhite
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(NothingElevated)
+                    .border(1.dp, NothingBorder, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Text("DRM SAFE", style = MaterialTheme.typography.labelSmall, color = NothingWhite)
+            }
+        }
 
         if (importStatus != null) {
-            val containerColor = when {
-                importStatus.isError -> MaterialTheme.colorScheme.errorContainer
-                importStatus.isWarning -> MaterialTheme.colorScheme.secondaryContainer
-                else -> MaterialTheme.colorScheme.primaryContainer
-            }
-            val contentColor = when {
-                importStatus.isError -> MaterialTheme.colorScheme.onErrorContainer
-                importStatus.isWarning -> MaterialTheme.colorScheme.onSecondaryContainer
-                else -> MaterialTheme.colorScheme.onPrimaryContainer
-            }
-            Card(
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = containerColor),
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = if (importStatus.isError) Color(0xFF2A0C0E) else NothingElevated,
+                border = BorderStroke(1.dp, if (importStatus.isError || importStatus.isWarning) NothingRed else NothingBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
@@ -154,16 +184,21 @@ fun ImportScreen(
                     ) {
                         if (isBusy) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(16.dp),
                                 strokeWidth = 2.dp,
-                                color = contentColor
+                                color = NothingRed
                             )
-                            Spacer(Modifier.width(10.dp))
+                        } else {
+                            LedDot(
+                                color = if (importStatus.isError || importStatus.isWarning) NothingRed else NothingWhite,
+                                size = 8.dp
+                            )
                         }
+                        Spacer(Modifier.width(10.dp))
                         Text(
                             text = importStatus.message,
                             style = MaterialTheme.typography.bodySmall,
-                            color = contentColor,
+                            color = NothingWhite,
                             modifier = Modifier.weight(1f)
                         )
                         if (!isBusy) {
@@ -174,7 +209,7 @@ fun ImportScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = "Dismiss",
-                                    tint = contentColor,
+                                    tint = NothingMuted,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -186,7 +221,7 @@ fun ImportScreen(
                             horizontalArrangement = Arrangement.End
                         ) {
                             TextButton(onClick = onOpenPlaylists) {
-                                Text("View Playlists", color = contentColor)
+                                Text("VIEW PLAYLISTS →", style = MaterialTheme.typography.labelSmall, color = NothingWhite)
                             }
                         }
                     }
@@ -194,23 +229,24 @@ fun ImportScreen(
             }
         }
 
-        // 1. Amazon Music / Streaming URL Link Import (also works via Share Sheet!)
-        ImportCard(
-            title = "Import Amazon Music / Playlist URL",
-            subtitle = "Paste a public Amazon Music link (music.amazon.com, .in, .co.uk, amzn.to) or share straight from the Amazon Music app to SoundBridge.",
-            icon = Icons.Rounded.Link
+        // 01 // Amazon Music / Streaming URL
+        NothingImportCard(
+            code = "01 // AMAZON URL",
+            showRedDot = true,
+            subtitle = "Paste a public Amazon Music link or share straight from Amazon Music."
         ) {
             OutlinedTextField(
                 value = urlInput,
                 onValueChange = { urlInput = it },
-                label = { Text("Playlist or Track URL") },
-                placeholder = { Text("Paste link here") },
+                label = { Text("PLAYLIST OR TRACK URL", style = MaterialTheme.typography.labelSmall) },
+                placeholder = { Text("PASTE LINK HERE", style = MaterialTheme.typography.labelSmall) },
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(999.dp),
+                colors = fieldColors,
                 trailingIcon = {
                     if (urlInput.isNotBlank()) {
                         IconButton(onClick = { urlInput = "" }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Clear URL")
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear URL", tint = NothingMuted)
                         }
                     } else {
                         IconButton(onClick = {
@@ -218,7 +254,7 @@ fun ImportScreen(
                                 urlInput = it
                             }
                         }) {
-                            Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste URL")
+                            Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste URL", tint = NothingWhite)
                         }
                     }
                 },
@@ -230,11 +266,7 @@ fun ImportScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = "Detected:",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Text("DETECTED:", style = MaterialTheme.typography.labelSmall, color = NothingMuted)
                     SourceBadge(source = detectedSource)
                 }
             }
@@ -242,9 +274,10 @@ fun ImportScreen(
             OutlinedTextField(
                 value = playlistNameInput,
                 onValueChange = { playlistNameInput = it },
-                label = { Text("Custom Name (optional)") },
+                label = { Text("CUSTOM NAME (OPTIONAL)", style = MaterialTheme.typography.labelSmall) },
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(999.dp),
+                colors = fieldColors,
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(10.dp))
@@ -255,41 +288,47 @@ fun ImportScreen(
                     onImportUrl(toImport, customName)
                 },
                 enabled = !isBusy && urlInput.isNotBlank(),
+                shape = RoundedCornerShape(999.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 if (isBusy) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(16.dp),
                         strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
+                        color = Color.Black
                     )
                 } else {
                     Icon(Icons.Rounded.Link, contentDescription = null)
                 }
                 Spacer(Modifier.width(8.dp))
-                Text(if (isBusy) "Importing..." else "Import & Link URL")
+                Text(
+                    if (isBusy) "IMPORTING..." else "IMPORT & LINK URL →",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold
+                )
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
-                text = "Tip: Private Amazon Music playlists cannot be read from a URL. Export as CSV/M3U/JSON (e.g. via TuneMyMusic or Soundiiz) or paste the tracklist below.",
+                text = "TIP: Private Amazon Music playlists cannot be read from a URL. Export CSV/M3U/JSON or paste tracklist below.",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = NothingMuted
             )
         }
 
-        // 2. Paste Tracklist (Plain Text / CSV / M3U / JSON)
-        ImportCard(
-            title = "Paste Tracklist (Text / CSV / M3U / JSON)",
-            subtitle = "Auto-detects 'Artist - Title' lines, CSV/TSV exports, M3U/M3U8, or JSON tracklists.",
-            icon = Icons.Rounded.EditNote
+        // 02 // Paste Tracklist
+        NothingImportCard(
+            code = "02 // TEXT / CSV / M3U / JSON",
+            showRedDot = false,
+            subtitle = "Auto-detects 'Artist - Title' lines, CSV/TSV, M3U8, or JSON."
         ) {
             OutlinedTextField(
                 value = pasteNameInput,
                 onValueChange = { pasteNameInput = it },
-                label = { Text("Playlist Name") },
-                placeholder = { Text("My Amazon Music Playlist") },
+                label = { Text("PLAYLIST NAME", style = MaterialTheme.typography.labelSmall) },
+                placeholder = { Text("MY AMAZON PLAYLIST", style = MaterialTheme.typography.labelSmall) },
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(999.dp),
+                colors = fieldColors,
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(8.dp))
@@ -306,26 +345,38 @@ fun ImportScreen(
                     MusicSource.YOUTUBE_MUSIC,
                     MusicSource.LOCAL
                 ).forEach { source ->
-                    FilterChip(
-                        selected = pasteSource == source,
-                        onClick = { pasteSource = source },
-                        label = { Text(source.shortLabel) }
-                    )
+                    val selected = pasteSource == source
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (selected) NothingWhite else Color.Transparent)
+                            .border(1.dp, if (selected) NothingWhite else NothingBorder, RoundedCornerShape(999.dp))
+                            .clickable { pasteSource = source }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = source.shortLabel.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (selected) Color.Black else NothingMuted
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = pasteTextInput,
                 onValueChange = { pasteTextInput = it },
-                label = { Text("Tracklist") },
-                placeholder = { Text("The Weeknd - Blinding Lights\nDua Lipa - Levitating") },
+                label = { Text("TRACKLIST", style = MaterialTheme.typography.labelSmall) },
+                placeholder = { Text("The Weeknd - Blinding Lights\nDua Lipa - Levitating", style = MaterialTheme.typography.labelSmall) },
                 minLines = 4,
                 maxLines = 8,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(18.dp),
+                colors = fieldColors,
                 trailingIcon = {
                     if (pasteTextInput.isNotBlank()) {
                         IconButton(onClick = { pasteTextInput = "" }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Clear tracklist")
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear tracklist", tint = NothingMuted)
                         }
                     } else {
                         IconButton(onClick = {
@@ -333,57 +384,61 @@ fun ImportScreen(
                                 pasteTextInput = it
                             }
                         }) {
-                            Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste tracklist")
+                            Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste tracklist", tint = NothingWhite)
                         }
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(10.dp))
-            Button(
+            OutlinedButton(
                 onClick = {
                     val name = pasteNameInput.trim().ifBlank { "${pasteSource.displayName} Playlist" }
                     onImportRawText(name, pasteTextInput, pasteSource)
                 },
                 enabled = !isBusy && pasteTextInput.isNotBlank(),
+                shape = RoundedCornerShape(999.dp),
+                border = BorderStroke(1.dp, NothingBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(Icons.Rounded.EditNote, contentDescription = null)
+                Icon(Icons.Rounded.EditNote, contentDescription = null, tint = NothingWhite)
                 Spacer(Modifier.width(8.dp))
-                Text("Import & Match Tracklist")
+                Text("PARSE & MATCH TRACKLIST", style = MaterialTheme.typography.labelSmall, color = NothingWhite)
             }
         }
 
-        // 3. File Import (CSV / TSV / M3U / JSON / TXT)
-        ImportCard(
-            title = "Import Playlist File (CSV / M3U / JSON / TXT)",
-            subtitle = "Works with Amazon Music, TuneMyMusic, Soundiiz, Spotify (Exportify), Apple Music, and M3U8 exports.",
-            icon = Icons.Rounded.UploadFile
+        // 03 // File Picker
+        NothingImportCard(
+            code = "03 // PICK FILE",
+            showRedDot = false,
+            subtitle = "CSV, TSV, M3U/M3U8, JSON, or TXT exports."
         ) {
-            Button(
+            OutlinedButton(
                 onClick = {
                     filePicker.launch(arrayOf("text/*", "application/json", "audio/x-mpegurl", "*/*"))
                 },
                 enabled = !isBusy,
+                shape = RoundedCornerShape(999.dp),
+                border = BorderStroke(1.dp, NothingBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(Icons.Rounded.UploadFile, contentDescription = null)
+                Icon(Icons.Rounded.UploadFile, contentDescription = null, tint = NothingWhite)
                 Spacer(Modifier.width(8.dp))
-                Text("Pick CSV, M3U, JSON, or TXT File")
+                Text("SELECT PLAYLIST FILE", style = MaterialTheme.typography.labelSmall, color = NothingWhite)
             }
         }
 
-        // 4. Local Device Audio Scan & Fuzzy Matching
-        ImportCard(
-            title = "Scan Local Audio (MediaStore)",
-            subtitle = "Index MP3, FLAC, M4A, OGG, and WAV files on your phone and auto-match imported playlists.",
-            icon = Icons.Rounded.FolderOpen
+        // 04 // Device Scan
+        NothingImportCard(
+            code = "04 // DEVICE AUDIO",
+            showRedDot = false,
+            subtitle = "Scan MP3, FLAC, M4A, OGG, WAV and auto-match playlists."
         ) {
             if (!permissionDeniedBanner.isNullOrBlank()) {
                 Text(
                     text = permissionDeniedBanner.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NothingRed,
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
             }
@@ -394,76 +449,83 @@ fun ImportScreen(
                 Button(
                     onClick = { permissionLauncher.launch(audioPermission) },
                     enabled = !isBusy,
+                    shape = RoundedCornerShape(999.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(Icons.Rounded.FolderOpen, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Scan Device")
+                    Text("SCAN", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(
                     onClick = onRematchLocal,
                     enabled = !isBusy,
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, NothingBorder),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Rounded.Sync, contentDescription = null)
+                    Icon(Icons.Rounded.Sync, contentDescription = null, tint = NothingWhite)
                     Spacer(Modifier.width(6.dp))
-                    Text("Re-Match")
+                    Text("RE-MATCH", style = MaterialTheme.typography.labelSmall, color = NothingWhite)
                 }
             }
         }
 
-        // 5. Quick Demo Samples
-        ImportCard(
-            title = "Try Sample Imports",
-            subtitle = "Load example Amazon Music & Spotify playlists instantly to explore matching and local queue playback.",
-            icon = Icons.Rounded.AutoAwesome
+        // 05 // Demo Samples
+        NothingImportCard(
+            code = "05 // SAMPLES",
+            showRedDot = false,
+            subtitle = "Load example Amazon Music & Spotify playlists."
         ) {
             OutlinedButton(
                 onClick = onLoadSamples,
                 enabled = !isBusy,
+                shape = RoundedCornerShape(999.dp),
+                border = BorderStroke(1.dp, NothingBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = NothingWhite)
                 Spacer(Modifier.width(8.dp))
-                Text("Load Sample Amazon & Spotify Playlists")
+                Text("LOAD DEMO PLAYLISTS", style = MaterialTheme.typography.labelSmall, color = NothingWhite)
             }
         }
 
-        Spacer(modifier = Modifier.height(110.dp))
+        Spacer(modifier = Modifier.height(120.dp))
     }
 }
 
 @Composable
-private fun ImportCard(
-    title: String,
+private fun NothingImportCard(
+    code: String,
+    showRedDot: Boolean,
     subtitle: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
     content: @Composable () -> Unit
 ) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = NothingSurface,
+        border = BorderStroke(1.dp, NothingBorder),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Spacer(Modifier.width(8.dp))
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    text = title,
+                    text = code,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    color = NothingWhite
                 )
+                if (showRedDot) {
+                    LedDot(color = NothingRed, size = 7.dp)
+                }
             }
             Spacer(Modifier.height(4.dp))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = NothingMuted
             )
             Spacer(Modifier.height(12.dp))
             content()

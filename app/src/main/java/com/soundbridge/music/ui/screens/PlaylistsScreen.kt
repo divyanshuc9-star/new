@@ -1,6 +1,7 @@
 package com.soundbridge.music.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -24,15 +25,11 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -53,7 +50,12 @@ import com.soundbridge.music.data.PlaylistEntity
 import com.soundbridge.music.data.PlaylistWithTracks
 import com.soundbridge.music.data.TrackEntity
 import com.soundbridge.music.importer.MusicSource
-import com.soundbridge.music.ui.theme.accentColor
+import com.soundbridge.music.ui.theme.NothingBorder
+import com.soundbridge.music.ui.theme.NothingElevated
+import com.soundbridge.music.ui.theme.NothingMuted
+import com.soundbridge.music.ui.theme.NothingRed
+import com.soundbridge.music.ui.theme.NothingSurface
+import com.soundbridge.music.ui.theme.NothingWhite
 
 @Composable
 fun PlaylistsScreen(
@@ -76,18 +78,31 @@ fun PlaylistsScreen(
             .fillMaxSize()
             .padding(horizontal = 16.dp)
     ) {
-        Spacer(modifier = Modifier.height(12.dp))
-        Text(
-            text = "Playlists",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = "${playlists.size} unified playlists with local queue playback",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(14.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            Column {
+                Text(
+                    text = "QUEUED // LISTS",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NothingMuted
+                )
+                Text(
+                    text = "PLAYLISTS",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = NothingWhite
+                )
+            }
+            Text(
+                text = "%02d LISTS".format(playlists.size),
+                style = MaterialTheme.typography.labelSmall,
+                color = NothingMuted
+            )
+        }
+        Spacer(modifier = Modifier.height(14.dp))
 
         if (playlists.isEmpty()) {
             Column(
@@ -95,22 +110,19 @@ fun PlaylistsScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.QueueMusic,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text("No imported playlists yet", style = MaterialTheme.typography.titleMedium)
+                LedDot(color = NothingRed, size = 12.dp)
+                Spacer(modifier = Modifier.height(12.dp))
+                Text("NO PLAYLISTS YET", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    "Use the Import tab to add playlists from Amazon Music or Spotify.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    "USE IMP TAB TO ADD AMAZON MUSIC OR SPOTIFY LISTS.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NothingMuted
                 )
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(bottom = 120.dp),
+                contentPadding = PaddingValues(bottom = 140.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(playlists, key = { it.playlist.id }) { item ->
@@ -133,23 +145,29 @@ fun PlaylistsScreen(
     pendingDeletePlaylist?.let { playlist ->
         AlertDialog(
             onDismissRequest = { pendingDeletePlaylist = null },
-            title = { Text("Delete playlist?") },
+            containerColor = NothingSurface,
+            title = { Text("DELETE PLAYLIST?", style = MaterialTheme.typography.titleMedium) },
             text = {
-                Text("Remove \"${playlist.name}\" from SoundBridge? Your local audio files will not be deleted.")
+                Text(
+                    "Remove \"${playlist.name}\" from SoundBridge? Local audio files will not be deleted.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NothingMuted
+                )
             },
             confirmButton = {
                 Button(
                     onClick = {
                         onDeletePlaylist(playlist.id)
                         pendingDeletePlaylist = null
-                    }
+                    },
+                    shape = RoundedCornerShape(999.dp)
                 ) {
-                    Text("Delete")
+                    Text("DELETE", style = MaterialTheme.typography.labelSmall)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDeletePlaylist = null }) {
-                    Text("Cancel")
+                    Text("CANCEL", style = MaterialTheme.typography.labelSmall, color = NothingMuted)
                 }
             }
         )
@@ -185,10 +203,12 @@ private fun PlaylistCard(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val orderedTracks = remember(item) { item.orderedTracks }
+    val percent = (item.matchRatio * 100).toInt().coerceIn(0, 100)
 
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = NothingSurface,
+        border = BorderStroke(1.dp, NothingBorder),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -204,9 +224,9 @@ private fun PlaylistCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = item.playlist.name,
+                            text = item.playlist.name.uppercase(),
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            color = NothingWhite,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
@@ -215,9 +235,9 @@ private fun PlaylistCard(
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "${orderedTracks.size} tracks • ${item.localMatchedCount} matched locally",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "${orderedTracks.size} TRACKS // ${item.localMatchedCount} LOCAL",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NothingMuted
                     )
                 }
 
@@ -225,28 +245,34 @@ private fun PlaylistCard(
                     Icon(
                         imageVector = Icons.Rounded.Delete,
                         contentDescription = "Delete playlist",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = NothingMuted
                     )
                 }
                 IconButton(onClick = { expanded = !expanded }) {
                     Icon(
                         imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = "Toggle tracks"
+                        contentDescription = "Toggle tracks",
+                        tint = NothingWhite
                     )
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
-            LinearProgressIndicator(
-                progress = { item.matchRatio },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(5.dp),
-                color = item.playlist.source.accentColor(),
-                trackColor = MaterialTheme.colorScheme.outline
-            )
-
             Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DotMatrixProgressBar(ratio = item.matchRatio)
+                Text(
+                    text = "$percent%",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = NothingWhite
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -254,13 +280,16 @@ private fun PlaylistCard(
                 Button(
                     onClick = onPlayPlaylist,
                     enabled = item.localMatchedCount > 0,
+                    shape = RoundedCornerShape(999.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text(
-                        if (item.localMatchedCount > 0) "Play Local (${item.localMatchedCount})"
-                        else "No Local Matches",
+                        if (item.localMatchedCount > 0) "PLAY (${item.localMatchedCount})"
+                        else "NO LOCAL",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1
                     )
                 }
@@ -268,11 +297,18 @@ private fun PlaylistCard(
                 if (!item.playlist.sourceUrl.isNullOrBlank()) {
                     OutlinedButton(
                         onClick = onOpenPlaylistUrl,
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, NothingBorder),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Rounded.OpenInNew, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Open in ${item.playlist.source.shortLabel}", maxLines = 1)
+                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, tint = NothingWhite)
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            "OPEN ${item.playlist.source.shortLabel.uppercase()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NothingWhite,
+                            maxLines = 1
+                        )
                     }
                 }
             }
@@ -284,9 +320,9 @@ private fun PlaylistCard(
                 ) {
                     if (orderedTracks.isEmpty()) {
                         Text(
-                            text = "No tracks saved yet. Export this playlist as CSV/M3U/JSON or paste the tracklist in the Import tab.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = "NO TRACKS SAVED YET. PASTE TRACKLIST OR IMPORT CSV/M3U/JSON IN IMP TAB.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NothingMuted,
                             modifier = Modifier.padding(vertical = 6.dp)
                         )
                     } else {
@@ -303,7 +339,7 @@ private fun PlaylistCard(
                                                 Icon(
                                                     imageVector = Icons.Rounded.Link,
                                                     contentDescription = "Match local file",
-                                                    tint = MaterialTheme.colorScheme.primary
+                                                    tint = NothingRed
                                                 )
                                             }
                                         }
@@ -312,7 +348,7 @@ private fun PlaylistCard(
                                                 Icon(
                                                     imageVector = Icons.Rounded.LinkOff,
                                                     contentDescription = "Unlink local file",
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    tint = NothingMuted
                                                 )
                                             }
                                         }
@@ -349,13 +385,14 @@ private fun ManualMatchDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = NothingSurface,
         title = {
             Column {
-                Text("Match Local File", style = MaterialTheme.typography.titleMedium)
+                Text("MATCH LOCAL FILE", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = "${targetTrack.title} • ${targetTrack.artist}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = "${targetTrack.title.uppercase()} // ${targetTrack.artist.uppercase()}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NothingMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -365,18 +402,18 @@ private fun ManualMatchDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (localTracks.isEmpty()) {
                     Text(
-                        text = "No local audio files scanned yet. Go to Import → Scan Device first.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "NO LOCAL FILES SCANNED YET. RUN IMP // SCAN DEVICE FIRST.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NothingMuted
                     )
                 } else {
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = { Text("Search local songs...") },
+                        placeholder = { Text("SEARCH LOCAL...", style = MaterialTheme.typography.labelSmall) },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(999.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     LazyColumn(
@@ -387,30 +424,31 @@ private fun ManualMatchDialog(
                     ) {
                         items(filtered, key = { it.id }) { local ->
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(12.dp),
+                                color = NothingElevated,
+                                border = BorderStroke(1.dp, NothingBorder),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onSelectLocal(local) }
                             ) {
                                 Column(modifier = Modifier.padding(10.dp)) {
                                     Text(
-                                        text = local.title,
+                                        text = local.title.uppercase(),
                                         style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
+                                        color = NothingWhite,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = buildString {
-                                            append(local.artist)
+                                            append(local.artist.uppercase())
                                             if (local.durationMs > 0) {
-                                                append(" • ")
+                                                append(" // ")
                                                 append(formatDuration(local.durationMs))
                                             }
                                         },
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = NothingMuted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -424,7 +462,7 @@ private fun ManualMatchDialog(
         confirmButton = {},
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close")
+                Text("CLOSE", style = MaterialTheme.typography.labelSmall, color = NothingWhite)
             }
         }
     )
