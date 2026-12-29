@@ -66,7 +66,7 @@ data class MatchResult(
     val confidence: Float,
     val reason: String
 ) {
-    val isMatched: Boolean get() = localContentUri != null && confidence >= 0.72f
+    val isMatched: Boolean get() = localContentUri != null && confidence >= TrackMatcher.MATCH_THRESHOLD
 }
 
 /**

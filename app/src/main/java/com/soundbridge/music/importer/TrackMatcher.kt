@@ -12,7 +12,10 @@ data class LocalAudioCandidate(
     val artist: String,
     val album: String = "",
     val durationMs: Long = 0L,
-    val contentUri: String
+    val contentUri: String,
+    val isrc: String? = null,
+    val displayName: String? = null,
+    val relativePath: String? = null
 )
 
 /**
@@ -21,12 +24,15 @@ data class LocalAudioCandidate(
  */
 object TrackMatcher {
 
+    const val MATCH_THRESHOLD: Float = 0.72f
+
     private val noisePattern = Regex(
-        """\s*(\((?:feat\.?|ft\.?|remaster(?:ed)?|live|acoustic|deluxe|radio edit|explicit|clean)[^)]*\)|\[(?:feat\.?|ft\.?|remaster(?:ed)?|live|official)[^\]]*\]|\s-\s*(?:remaster(?:ed)?|\d{4}\s*remaster|single version|radio edit).*)$""",
+        """\s*(?:\((?:feat\.?|ft\.?|featuring|with|remaster(?:ed)?|\d{4}\s*remaster(?:ed)?|live|acoustic|deluxe|radio edit|album version|single version|bonus track|original motion picture soundtrack|from\s+"[^"]*"|from\s+'[^']*'|explicit|clean)[^)]*\)|\[(?:feat\.?|ft\.?|featuring|with|remaster(?:ed)?|\d{4}\s*remaster(?:ed)?|live|acoustic|explicit|clean|official)[^\]]*\]|\s-\s*(?:remaster(?:ed)?(?:\s+\d{4})?|\d{4}\s*remaster(?:ed)?|\d{4}\s*mix|single version|album version|radio edit|acoustic|live|explicit|clean)(?:\s+.*)?)$""",
         RegexOption.IGNORE_CASE
     )
     private val nonAlnumPattern = Regex("""[^a-z0-9\s]""")
     private val multiSpacePattern = Regex("""\s+""")
+    private val artistStopWords = setOf("the", "and", "feat", "ft", "featuring", "with")
 
     fun matchTrack(
         imported: ImportedTrack,
@@ -36,8 +42,43 @@ object TrackMatcher {
             return MatchResult(imported, null, null, 0f, "No local audio files scanned")
         }
 
+        // Fast-path 1: exact ISRC match
+        val importedIsrc = imported.isrc?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+        if (importedIsrc != null) {
+            localLibrary.firstOrNull { candidate ->
+                candidate.isrc?.trim()?.uppercase() == importedIsrc
+            }?.let { candidate ->
+                return MatchResult(
+                    importedTrack = imported,
+                    localTrackId = candidate.id,
+                    localContentUri = candidate.contentUri,
+                    confidence = 1.0f,
+                    reason = "Exact ISRC match"
+                )
+            }
+        }
+
         val normTitle = normalize(imported.title)
         val normArtist = normalize(imported.artist)
+
+        // Fast-path 2: exact normalized (title, artist) map lookup
+        val exactIndex = HashMap<Pair<String, String>, LocalAudioCandidate>(localLibrary.size)
+        for (candidate in localLibrary) {
+            val key = normalize(effectiveTitle(candidate)) to normalize(candidate.artist)
+            exactIndex.putIfAbsent(key, candidate)
+        }
+        if (normTitle.isNotBlank() && normArtist.isNotBlank()) {
+            exactIndex[normTitle to normArtist]?.let { candidate ->
+                return MatchResult(
+                    importedTrack = imported,
+                    localTrackId = candidate.id,
+                    localContentUri = candidate.contentUri,
+                    confidence = 1.0f,
+                    reason = "Exact title & artist match"
+                )
+            }
+        }
+
         val importedArtistTokens = artistTokens(normArtist)
 
         var bestCandidate: LocalAudioCandidate? = null
@@ -45,7 +86,7 @@ object TrackMatcher {
         var bestReason = "No match found"
 
         for (candidate in localLibrary) {
-            val candTitle = normalize(candidate.title)
+            val candTitle = normalize(effectiveTitle(candidate))
             val candArtist = normalize(candidate.artist)
             val candArtistTokens = artistTokens(candArtist)
 
@@ -82,7 +123,7 @@ object TrackMatcher {
             }
         }
 
-        val matched = bestCandidate != null && bestScore >= 0.72f
+        val matched = bestCandidate != null && bestScore >= MATCH_THRESHOLD
         return MatchResult(
             importedTrack = imported,
             localTrackId = if (matched) bestCandidate?.id else null,
@@ -92,9 +133,28 @@ object TrackMatcher {
         )
     }
 
+    private fun effectiveTitle(candidate: LocalAudioCandidate): String {
+        val raw = candidate.title.trim()
+        if (raw.isNotBlank() && !raw.equals("<unknown>", ignoreCase = true) && !raw.equals("Untitled Track", ignoreCase = true)) {
+            return raw
+        }
+        return candidate.displayName
+            ?.trim()
+            ?.substringBeforeLast('.')
+            ?.replace('_', ' ')
+            ?.takeIf { it.isNotBlank() }
+            ?: raw
+    }
+
     internal fun normalize(raw: String): String {
         var cleaned = raw.trim().lowercase()
-        cleaned = cleaned.replace(noisePattern, "")
+        var previous: String
+        var guard = 0
+        do {
+            previous = cleaned
+            cleaned = cleaned.replace(noisePattern, "").trim()
+            guard++
+        } while (cleaned != previous && guard < 8)
         cleaned = cleaned.replace("&", " and ")
         cleaned = cleaned.replace(nonAlnumPattern, " ")
         cleaned = cleaned.replace(multiSpacePattern, " ")
@@ -104,7 +164,7 @@ object TrackMatcher {
     private fun artistTokens(normalizedArtist: String): Set<String> =
         normalizedArtist.split(" ")
             .map { it.trim() }
-            .filter { it.length >= 2 && it !in setOf("the", "and", "feat", "ft") }
+            .filter { it.length >= 2 && it !in artistStopWords }
             .toSet()
 
     internal fun similarity(a: String, b: String): Float {

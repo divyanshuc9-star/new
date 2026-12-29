@@ -9,11 +9,22 @@ import org.json.JSONObject
  */
 object PlaylistParsers {
 
+    private val leadingNumberRegex = Regex("""^\s*\d+[.)\]]\s+""")
+    private val bySeparatorRegex = Regex("""^(.+?)\s+by\s+(.+)$""", RegexOption.IGNORE_CASE)
+    private val csvHeaderKeywords = setOf(
+        "title", "track", "song", "name", "artist", "album", "duration", "length", "time", "isrc", "uri", "url", "asin"
+    )
+    private val nonTitleTrackSuffixes = listOf(" number", " uri", " id", " index", " count", " url", " link")
+
+    internal fun stripBom(content: String): String =
+        if (content.startsWith('\uFEFF')) content.substring(1) else content
+
     fun parseByExtension(
         content: String,
         fileName: String,
         fallbackSource: MusicSource = MusicSource.UNKNOWN
     ): ImportedPlaylist {
+        val cleanContent = stripBom(content)
         val ext = fileName.substringAfterLast('.', "").lowercase()
         val baseName = fileName.substringBeforeLast('.', fileName)
             .replace('_', ' ')
@@ -22,30 +33,55 @@ object PlaylistParsers {
             .ifBlank { "Imported Playlist" }
 
         return when (ext) {
-            "csv" -> parseCsv(content, baseName, fallbackSource)
-            "m3u", "m3u8" -> parseM3u(content, baseName, fallbackSource)
-            "json" -> parseJson(content, baseName, fallbackSource)
-            else -> {
-                val trimmed = content.trimStart()
-                when {
-                    trimmed.startsWith("#EXTM3U") -> parseM3u(content, baseName, fallbackSource)
-                    trimmed.startsWith("{") || trimmed.startsWith("[") ->
-                        parseJson(content, baseName, fallbackSource)
-                    else -> parseCsv(content, baseName, fallbackSource)
-                }
-            }
+            "csv", "tsv" -> parseCsv(cleanContent, baseName, fallbackSource)
+            "m3u", "m3u8" -> parseM3u(cleanContent, baseName, fallbackSource)
+            "json" -> parseJson(cleanContent, baseName, fallbackSource)
+            "txt" -> sniffAndParse(cleanContent, baseName, fallbackSource, preferPlainText = true)
+            else -> sniffAndParse(cleanContent, baseName, fallbackSource, preferPlainText = false)
         }
     }
 
+    private fun sniffAndParse(
+        content: String,
+        playlistName: String,
+        fallbackSource: MusicSource,
+        preferPlainText: Boolean
+    ): ImportedPlaylist {
+        val trimmed = content.trimStart()
+        return when {
+            trimmed.startsWith("#EXTM3U", ignoreCase = true) -> parseM3u(content, playlistName, fallbackSource)
+            trimmed.startsWith("{") || trimmed.startsWith("[") -> parseJson(content, playlistName, fallbackSource)
+            looksLikeDelimitedCsv(trimmed) -> parseCsv(content, playlistName, fallbackSource)
+            else -> parsePlainText(
+                content = content,
+                playlistName = playlistName,
+                source = if (preferPlainText && fallbackSource == MusicSource.UNKNOWN) {
+                    MusicSource.AMAZON_MUSIC
+                } else {
+                    fallbackSource
+                }
+            )
+        }
+    }
+
+    private fun looksLikeDelimitedCsv(trimmed: String): Boolean {
+        val firstLine = trimmed.lineSequence().firstOrNull { it.isNotBlank() } ?: return false
+        val delimiter = detectDelimiter(firstLine)
+        if (delimiter !in firstLine) return false
+        val lower = firstLine.lowercase()
+        return csvHeaderKeywords.any { it in lower }
+    }
+
     /**
-     * Parses CSV exports from Spotify (Exportify), Amazon Music, Apple Music, or generic tables.
+     * Parses CSV/TSV exports from Spotify (Exportify), Amazon Music, TuneMyMusic, Soundiiz,
+     * Apple Music, or generic tables. Auto-detects `,`, `;`, or `\t` delimiter.
      */
     fun parseCsv(
         csvContent: String,
         playlistName: String,
         fallbackSource: MusicSource = MusicSource.UNKNOWN
     ): ImportedPlaylist {
-        val rows = parseCsvRows(csvContent)
+        val rows = parseCsvRows(stripBom(csvContent))
         if (rows.isEmpty()) {
             return ImportedPlaylist(name = playlistName, source = fallbackSource)
         }
@@ -53,31 +89,40 @@ object PlaylistParsers {
         val headers = rows.first().map { normalizeHeader(it) }
         val detectedSource = detectSourceFromHeaders(headers, fallbackSource)
 
-        val titleIdx = findColumn(headers, "track name", "title", "song", "name", "track")
-        val artistIdx = findColumn(headers, "artist name(s)", "artist name", "artists", "artist", "performer")
+        val titleIdx = findColumn(headers, "track name", "title", "song name", "track title", "song", "name", "track")
+        val artistIdx = findColumn(
+            headers,
+            "artist name(s)", "artist(s)", "artist name", "primary artist", "artists", "artist", "album artist", "performer"
+        )
         val albumIdx = findColumn(headers, "album name", "album", "release")
-        val durationIdx = findColumn(headers, "duration (ms)", "duration ms", "duration", "length")
+        val durationIdx = findColumn(
+            headers,
+            "duration (ms)", "duration ms", "length (ms)", "duration (sec)", "duration sec", "track duration", "duration", "time", "length"
+        )
         val isrcIdx = findColumn(headers, "isrc")
-        val uriIdx = findColumn(headers, "track uri", "spotify uri", "uri", "url", "link", "track url")
+        val uriIdx = findColumn(
+            headers,
+            "track uri", "spotify uri", "amazon url", "amazon uri", "external url", "source url", "track url", "uri", "url", "link", "asin"
+        )
 
         val tracks = rows.drop(1).mapNotNull { row ->
             val title = row.getOrNull(titleIdx)?.trim().orEmpty()
             if (title.isBlank()) return@mapNotNull null
 
             val rawArtist = row.getOrNull(artistIdx)?.trim().orEmpty().ifBlank { "Unknown Artist" }
-            val artist = rawArtist.replace(";", ", ").replace(Regex("\\s+"), " ").trim()
+            val artist = rawArtist
+                .replace(";", ", ")
+                .replace(" / ", ", ")
+                .replace("|", ", ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
             val album = row.getOrNull(albumIdx)?.trim().orEmpty()
-            val durationMs = parseDurationMs(row.getOrNull(durationIdx))
+            val durationHeader = headers.getOrNull(durationIdx).orEmpty()
+            val durationMs = parseDurationMs(row.getOrNull(durationIdx), durationHeader)
             val isrc = row.getOrNull(isrcIdx)?.trim()?.takeIf { it.isNotBlank() }
             val uri = row.getOrNull(uriIdx)?.trim()?.takeIf { it.isNotBlank() }
 
-            val trackSource = when {
-                uri?.startsWith("spotify:") == true || uri?.contains("spotify.com") == true -> MusicSource.SPOTIFY
-                uri?.contains("amazon.") == true -> MusicSource.AMAZON_MUSIC
-                uri?.contains("music.apple.com") == true -> MusicSource.APPLE_MUSIC
-                uri?.contains("music.youtube.com") == true -> MusicSource.YOUTUBE_MUSIC
-                else -> detectedSource
-            }
+            val trackSource = detectSourceFromUri(uri) ?: detectedSource
 
             ImportedTrack(
                 title = title,
@@ -90,9 +135,15 @@ object PlaylistParsers {
             )
         }
 
+        val playlistSource = if (detectedSource != MusicSource.UNKNOWN) {
+            detectedSource
+        } else {
+            tracks.firstOrNull { it.source != MusicSource.UNKNOWN }?.source ?: fallbackSource
+        }
+
         return ImportedPlaylist(
             name = playlistName,
-            source = detectedSource,
+            source = playlistSource,
             tracks = tracks
         )
     }
@@ -105,7 +156,7 @@ object PlaylistParsers {
         playlistName: String,
         fallbackSource: MusicSource = MusicSource.LOCAL
     ): ImportedPlaylist {
-        val lines = content.lineSequence()
+        val lines = stripBom(content).lineSequence()
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .toList()
@@ -119,8 +170,8 @@ object PlaylistParsers {
             when {
                 line.startsWith("#EXTINF:", ignoreCase = true) -> {
                     val info = line.substringAfter(":")
-                    val secondsPart = info.substringBefore(",").trim().toLongOrNull() ?: 0L
-                    pendingDurationMs = if (secondsPart > 0) secondsPart * 1000L else 0L
+                    val secondsPart = info.substringBefore(",").trim().toDoubleOrNull() ?: 0.0
+                    pendingDurationMs = if (secondsPart > 0.0) (secondsPart * 1000.0).toLong() else 0L
                     val label = info.substringAfter(",", "").trim()
                     if (" - " in label) {
                         pendingArtist = label.substringBefore(" - ").trim().ifBlank { "Unknown Artist" }
@@ -156,16 +207,79 @@ object PlaylistParsers {
             }
         }
 
+        val playlistSource = if (fallbackSource != MusicSource.LOCAL && fallbackSource != MusicSource.UNKNOWN) {
+            fallbackSource
+        } else {
+            tracks.firstOrNull { it.source != MusicSource.LOCAL && it.source != MusicSource.UNKNOWN }?.source ?: fallbackSource
+        }
+
         return ImportedPlaylist(
             name = playlistName,
-            source = fallbackSource,
+            source = playlistSource,
+            tracks = tracks
+        )
+    }
+
+    /**
+     * Parses plain-text tracklists such as:
+     * - `Artist - Title`
+     * - `1. Artist - Title` or `1) Artist - Title`
+     * - `Title by Artist`
+     * Skips blank lines and `#` comment lines.
+     */
+    fun parsePlainText(
+        content: String,
+        playlistName: String = "Imported Playlist",
+        source: MusicSource = MusicSource.AMAZON_MUSIC
+    ): ImportedPlaylist {
+        val tracks = stripBom(content).lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+            .mapNotNull { rawLine ->
+                val line = rawLine.replace(leadingNumberRegex, "").trim()
+                if (line.isBlank()) return@mapNotNull null
+
+                val (title, artist) = when {
+                    " - " in line -> {
+                        val left = line.substringBefore(" - ").trim()
+                        val right = line.substringAfter(" - ").trim()
+                        if (left.isBlank() || right.isBlank()) return@mapNotNull null
+                        right to left
+                    }
+                    " – " in line -> {
+                        val left = line.substringBefore(" – ").trim()
+                        val right = line.substringAfter(" – ").trim()
+                        if (left.isBlank() || right.isBlank()) return@mapNotNull null
+                        right to left
+                    }
+                    bySeparatorRegex.matches(line) -> {
+                        val match = bySeparatorRegex.matchEntire(line)!!
+                        val songTitle = match.groupValues[1].trim()
+                        val songArtist = match.groupValues[2].trim()
+                        if (songTitle.isBlank()) return@mapNotNull null
+                        songTitle to songArtist.ifBlank { "Unknown Artist" }
+                    }
+                    else -> line to "Unknown Artist"
+                }
+
+                ImportedTrack(
+                    title = title,
+                    artist = artist,
+                    source = source
+                )
+            }
+            .toList()
+
+        return ImportedPlaylist(
+            name = playlistName,
+            source = source,
             tracks = tracks
         )
     }
 
     /**
      * Parses JSON exports:
-     * 1. SoundBridge / generic object `{ "name": "...", "source": "...", "tracks": [...] }`
+     * 1. SoundBridge / generic object `{ "name": "...", "source": "...", "tracks"|"songs"|"playlist"|"data": [...] }`
      * 2. Spotify Web API shape `{ "name": "...", "items": [{ "track": { ... } }] }`
      * 3. Plain JSON array `[{ "title": "...", "artist": "..." }]`
      */
@@ -174,13 +288,18 @@ object PlaylistParsers {
         playlistName: String,
         fallbackSource: MusicSource = MusicSource.UNKNOWN
     ): ImportedPlaylist {
-        val trimmed = jsonContent.trim()
+        val trimmed = stripBom(jsonContent).trim()
         if (trimmed.isEmpty()) return ImportedPlaylist(name = playlistName, source = fallbackSource)
 
         return if (trimmed.startsWith("[")) {
             val array = JSONArray(trimmed)
             val tracks = parseJsonTrackArray(array, fallbackSource)
-            ImportedPlaylist(name = playlistName, source = fallbackSource, tracks = tracks)
+            val detected = if (fallbackSource != MusicSource.UNKNOWN) {
+                fallbackSource
+            } else {
+                tracks.firstOrNull { it.source != MusicSource.UNKNOWN }?.source ?: fallbackSource
+            }
+            ImportedPlaylist(name = playlistName, source = detected, tracks = tracks)
         } else {
             val root = JSONObject(trimmed)
             val name = root.optString("name").takeIf { it.isNotBlank() } ?: playlistName
@@ -188,23 +307,40 @@ object PlaylistParsers {
             val source = MusicSource.fromString(root.optString("source"))
                 .takeIf { it != MusicSource.UNKNOWN } ?: fallbackSource
 
-            val itemsArray = when {
-                root.has("tracks") && root.opt("tracks") is JSONArray -> root.getJSONArray("tracks")
-                root.has("tracks") && root.opt("tracks") is JSONObject ->
-                    root.getJSONObject("tracks").optJSONArray("items") ?: JSONArray()
-                root.has("items") -> root.optJSONArray("items") ?: JSONArray()
-                else -> JSONArray()
-            }
-
+            val itemsArray = extractJsonItemsArray(root)
             val tracks = parseJsonTrackArray(itemsArray, source)
+            val finalSource = if (source != MusicSource.UNKNOWN) {
+                source
+            } else {
+                tracks.firstOrNull { it.source != MusicSource.UNKNOWN }?.source ?: fallbackSource
+            }
             ImportedPlaylist(
                 name = name,
                 description = description,
-                source = source,
-                sourceUrl = root.optString("sourceUrl").takeIf { it.isNotBlank() },
+                source = finalSource,
+                sourceUrl = root.optString("sourceUrl")
+                    .ifBlank { root.optString("url") }
+                    .takeIf { it.isNotBlank() },
                 tracks = tracks
             )
         }
+    }
+
+    private fun extractJsonItemsArray(root: JSONObject): JSONArray {
+        val containerKeys = listOf("tracks", "items", "songs", "playlist", "data")
+        for (key in containerKeys) {
+            if (!root.has(key)) continue
+            val value = root.opt(key)
+            when (value) {
+                is JSONArray -> return value
+                is JSONObject -> {
+                    value.optJSONArray("items")?.let { return it }
+                    value.optJSONArray("tracks")?.let { return it }
+                    value.optJSONArray("songs")?.let { return it }
+                }
+            }
+        }
+        return JSONArray()
     }
 
     private fun parseJsonTrackArray(array: JSONArray, defaultSource: MusicSource): List<ImportedTrack> {
@@ -216,6 +352,7 @@ object PlaylistParsers {
             val title = obj.optString("title")
                 .ifBlank { obj.optString("name") }
                 .ifBlank { obj.optString("trackName") }
+                .ifBlank { obj.optString("songTitle") }
                 .trim()
             if (title.isBlank()) continue
 
@@ -238,12 +375,17 @@ object PlaylistParsers {
 
             val uri = obj.optString("sourceUri")
                 .ifBlank { obj.optString("uri") }
+                .ifBlank { obj.optString("amazonUrl") }
+                .ifBlank { obj.optString("url") }
+                .ifBlank { obj.optString("link") }
                 .ifBlank { obj.optJSONObject("external_urls")?.optString("spotify").orEmpty() }
+                .ifBlank { obj.optJSONObject("external_urls")?.optString("amazon").orEmpty() }
                 .takeIf { it.isNotBlank() }
 
             val source = MusicSource.fromString(obj.optString("source"))
                 .takeIf { it != MusicSource.UNKNOWN }
-                ?: if (uri?.contains("spotify") == true) MusicSource.SPOTIFY else defaultSource
+                ?: detectSourceFromUri(uri)
+                ?: defaultSource
 
             tracks += ImportedTrack(
                 title = title,
@@ -271,6 +413,8 @@ object PlaylistParsers {
                 }
             }
             if (names.isNotEmpty()) return names.joinToString(", ")
+        } else if (artistsNode is String && artistsNode.isNotBlank()) {
+            return artistsNode.trim()
         }
         return obj.optString("artist")
             .ifBlank { obj.optString("artistName") }
@@ -278,15 +422,58 @@ object PlaylistParsers {
             .trim()
     }
 
+    private fun detectSourceFromUri(uri: String?): MusicSource? {
+        if (uri.isNullOrBlank()) return null
+        val lower = uri.lowercase()
+        return when {
+            lower.startsWith("spotify:") || "spotify.com" in lower -> MusicSource.SPOTIFY
+            "amazon." in lower || "amzn.to/" in lower || "amzn.eu/" in lower || "a.co/" in lower -> MusicSource.AMAZON_MUSIC
+            "music.apple.com" in lower -> MusicSource.APPLE_MUSIC
+            "music.youtube.com" in lower || "youtube.com" in lower || "youtu.be" in lower -> MusicSource.YOUTUBE_MUSIC
+            else -> null
+        }
+    }
+
+    internal fun detectDelimiter(sample: String): Char {
+        var inQuotes = false
+        var commas = 0
+        var semicolons = 0
+        var tabs = 0
+        val line = sample.lineSequence().firstOrNull { it.isNotBlank() } ?: return ','
+
+        var i = 0
+        while (i < line.length) {
+            val c = line[i]
+            when {
+                c == '"' -> {
+                    if (inQuotes && i + 1 < line.length && line[i + 1] == '"') {
+                        i += 2
+                        continue
+                    }
+                    inQuotes = !inQuotes
+                }
+                !inQuotes && c == ',' -> commas++
+                !inQuotes && c == ';' -> semicolons++
+                !inQuotes && c == '\t' -> tabs++
+            }
+            i++
+        }
+
+        return when {
+            tabs >= semicolons && tabs >= commas && tabs > 0 -> '\t'
+            semicolons > commas && semicolons > 0 -> ';'
+            else -> ','
+        }
+    }
+
     internal fun parseCsvRows(input: String): List<List<String>> {
+        val text = stripBom(input)
+        val delimiter = detectDelimiter(text)
         val rows = mutableListOf<List<String>>()
         val currentRow = mutableListOf<String>()
         val field = StringBuilder()
         var inQuotes = false
         var i = 0
-
-        // Strip UTF-8 BOM if present (common in Exportify / Amazon CSV exports)
-        val text = if (input.startsWith('\uFEFF')) input.substring(1) else input
 
         while (i < text.length) {
             val c = text[i]
@@ -299,7 +486,7 @@ object PlaylistParsers {
                         inQuotes = !inQuotes
                     }
                 }
-                c == ',' && !inQuotes -> {
+                c == delimiter && !inQuotes -> {
                     currentRow += field.toString()
                     field.clear()
                 }
@@ -336,7 +523,14 @@ object PlaylistParsers {
             if (exact >= 0) return exact
         }
         for (candidate in candidates) {
-            val partial = headers.indexOfFirst { candidate in it }
+            val partial = headers.indexOfFirst { header ->
+                if (candidate !in header) return@indexOfFirst false
+                if (candidate == "track" || candidate == "song") {
+                    nonTitleTrackSuffixes.none { suffix -> header.endsWith(suffix) }
+                } else {
+                    true
+                }
+            }
             if (partial >= 0) return partial
         }
         return -1
@@ -352,21 +546,38 @@ object PlaylistParsers {
         if (headers.any { "apple" in it }) {
             return MusicSource.APPLE_MUSIC
         }
+        if (headers.any { "youtube" in it }) {
+            return MusicSource.YOUTUBE_MUSIC
+        }
         return fallback
     }
 
-    internal fun parseDurationMs(raw: String?): Long {
+    internal fun parseDurationMs(raw: String?, headerHint: String = ""): Long {
         if (raw.isNullOrBlank()) return 0L
         val trimmed = raw.trim()
-        // Plain milliseconds or seconds
-        trimmed.toLongOrNull()?.let { value ->
-            return if (value > 10_000L) value else value * 1000L
+        val hintLower = headerHint.lowercase()
+
+        // Plain integer or decimal milliseconds / seconds
+        trimmed.toDoubleOrNull()?.let { value ->
+            if (value <= 0.0) return 0L
+            return when {
+                "ms" in hintLower -> value.toLong()
+                "sec" in hintLower -> (value * 1000.0).toLong()
+                value > 10_000.0 -> value.toLong()
+                else -> (value * 1000.0).toLong()
+            }
         }
-        // mm:ss or hh:mm:ss
-        val parts = trimmed.split(":").mapNotNull { it.trim().toLongOrNull() }
-        return when (parts.size) {
-            2 -> (parts[0] * 60 + parts[1]) * 1000L
-            3 -> (parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000L
+
+        // mm:ss(.ff) or hh:mm:ss(.ff)
+        val rawParts = trimmed.split(":")
+        if (rawParts.size !in 2..3) return 0L
+        val lastSec = rawParts.last().trim().toDoubleOrNull() ?: return 0L
+        val leadingParts = rawParts.dropLast(1).mapNotNull { it.trim().toLongOrNull() }
+        if (leadingParts.size != rawParts.size - 1) return 0L
+
+        return when (leadingParts.size) {
+            1 -> ((leadingParts[0] * 60) * 1000.0 + lastSec * 1000.0).toLong()
+            2 -> ((leadingParts[0] * 3600 + leadingParts[1] * 60) * 1000.0 + lastSec * 1000.0).toLong()
             else -> 0L
         }
     }

@@ -1,5 +1,10 @@
 package com.soundbridge.music.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,10 +25,13 @@ import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
@@ -38,16 +46,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.soundbridge.music.importer.MusicSource
 import com.soundbridge.music.ui.screens.ImportScreen
 import com.soundbridge.music.ui.screens.LibraryScreen
 import com.soundbridge.music.ui.screens.MiniPlayerBar
@@ -59,11 +73,43 @@ import com.soundbridge.music.ui.theme.accentColor
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SoundBridgeApp(viewModel: MainViewModel) {
+    val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
     val playerState by viewModel.playerState.collectAsState()
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val requestedTab by viewModel.requestedTab.collectAsState()
+
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showNowPlaying by remember { mutableStateOf(false) }
+    var requestedNotifPermission by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { /* Playback works without notifications; controls appear if granted. */ }
+
+    LaunchedEffect(playerState.isPlaying) {
+        if (playerState.isPlaying &&
+            !requestedNotifPermission &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        ) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            requestedNotifPermission = true
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    LaunchedEffect(requestedTab) {
+        val tab = requestedTab
+        if (tab != null) {
+            selectedTab = tab
+            viewModel.consumeRequestedTab()
+        }
+    }
 
     LaunchedEffect(uiState.feedbackMessage) {
         val msg = uiState.feedbackMessage
@@ -125,15 +171,22 @@ fun SoundBridgeApp(viewModel: MainViewModel) {
                     isBusy = uiState.isBusy,
                     onImportFile = viewModel::importFile,
                     onImportUrl = viewModel::importUrl,
+                    onImportRawText = viewModel::importFromRawText,
                     onScanLocalAudio = viewModel::scanLocalAudio,
                     onRematchLocal = viewModel::rematchLocalFiles,
-                    onLoadSamples = viewModel::loadSampleImports
+                    onLoadSamples = viewModel::loadSampleImports,
+                    onPermissionDenied = viewModel::notify
                 )
                 2 -> PlaylistsScreen(
                     playlists = uiState.playlists,
+                    localTracks = uiState.localTracks,
                     currentTrackId = playerState.currentTrack?.id,
-                    onPlayTrack = viewModel::playTrack,
+                    onPlayPlaylist = viewModel::playPlaylist,
+                    onPlayTrackInPlaylist = viewModel::playTrackInPlaylist,
                     onOpenSource = viewModel::openInSourceApp,
+                    onOpenPlaylistUrl = viewModel::openPlaylistInSourceApp,
+                    onManualMatchTrack = viewModel::manualMatchTrack,
+                    onUnlinkTrack = viewModel::unlinkLocalMatch,
                     onDeletePlaylist = viewModel::deletePlaylist
                 )
             }
@@ -142,6 +195,10 @@ fun SoundBridgeApp(viewModel: MainViewModel) {
 
     if (showNowPlaying && playerState.currentTrack != null) {
         val track = playerState.currentTrack!!
+        var isDraggingSlider by remember(track.id) { mutableStateOf(false) }
+        var sliderPosition by remember(track.id) { mutableFloatStateOf(playerState.positionMs.toFloat()) }
+        val displayedPositionMs = if (isDraggingSlider) sliderPosition.toLong() else playerState.positionMs
+
         ModalBottomSheet(
             onDismissRequest = { showNowPlaying = false },
             containerColor = MaterialTheme.colorScheme.surface
@@ -180,36 +237,77 @@ fun SoundBridgeApp(viewModel: MainViewModel) {
                 Text(
                     text = track.title,
                     style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = track.artist,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
+                if (!playerState.statusBanner.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = playerState.statusBanner.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
 
                 if (playerState.durationMs > 0 && track.isPlayableLocally) {
                     Spacer(Modifier.height(16.dp))
+                    val safeDuration = playerState.durationMs.toFloat().coerceAtLeast(1f)
                     Slider(
-                        value = playerState.positionMs.toFloat(),
-                        onValueChange = { viewModel.seekTo(it.toLong()) },
-                        valueRange = 0f..playerState.durationMs.toFloat()
+                        value = displayedPositionMs.toFloat().coerceIn(0f, safeDuration),
+                        onValueChange = { value ->
+                            isDraggingSlider = true
+                            sliderPosition = value
+                        },
+                        onValueChangeFinished = {
+                            isDraggingSlider = false
+                            viewModel.seekTo(sliderPosition.toLong())
+                        },
+                        valueRange = 0f..safeDuration
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(formatDuration(playerState.positionMs), style = MaterialTheme.typography.labelSmall)
+                        Text(formatDuration(displayedPositionMs), style = MaterialTheme.typography.labelSmall)
                         Text(formatDuration(playerState.durationMs), style = MaterialTheme.typography.labelSmall)
                     }
                 }
 
-                Spacer(Modifier.height(20.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (track.isPlayableLocally) {
+                if (track.isPlayableLocally && playerState.queue.size > 1) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Queue ${playerState.currentIndex + 1} of ${playerState.queue.size}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
+                if (track.isPlayableLocally) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = viewModel::skipPrevious,
+                            enabled = playerState.hasPrevious || playerState.positionMs > 3_000L
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SkipPrevious,
+                                contentDescription = "Previous track",
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
                         Button(
                             onClick = viewModel::togglePlayPause,
                             modifier = Modifier.weight(1f)
@@ -221,10 +319,25 @@ fun SoundBridgeApp(viewModel: MainViewModel) {
                             Spacer(Modifier.width(8.dp))
                             Text(if (playerState.isPlaying) "Pause" else "Play Local")
                         }
+                        Spacer(Modifier.width(12.dp))
+                        IconButton(
+                            onClick = viewModel::skipNext,
+                            enabled = playerState.hasNext
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SkipNext,
+                                contentDescription = "Next track",
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
                     }
+                }
+
+                if (track.source != MusicSource.LOCAL && track.source != MusicSource.UNKNOWN) {
+                    Spacer(Modifier.height(10.dp))
                     OutlinedButton(
                         onClick = { viewModel.openInSourceApp(track) },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Rounded.OpenInNew, contentDescription = null)
                         Spacer(Modifier.width(8.dp))

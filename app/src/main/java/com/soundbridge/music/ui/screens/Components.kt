@@ -61,7 +61,8 @@ fun TrackRow(
     track: TrackEntity,
     isCurrent: Boolean,
     onPlay: () -> Unit,
-    onOpenSource: () -> Unit
+    onOpenSource: () -> Unit,
+    trailingAction: (@Composable () -> Unit)? = null
 ) {
     val containerColor = if (isCurrent) {
         MaterialTheme.colorScheme.surfaceVariant
@@ -138,6 +139,8 @@ fun TrackRow(
                 )
             }
 
+            trailingAction?.invoke()
+
             IconButton(onClick = if (track.isPlayableLocally) onPlay else onOpenSource) {
                 Icon(
                     imageVector = if (track.isPlayableLocally) Icons.Rounded.PlayArrow else Icons.Rounded.OpenInNew,
@@ -206,12 +209,21 @@ fun MiniPlayerBar(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = playerState.statusBanner ?: track.artist,
+                        text = track.artist,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (!playerState.statusBanner.isNullOrBlank()) {
+                        Text(
+                            text = playerState.statusBanner,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 IconButton(onClick = onTogglePlayPause) {
                     Icon(

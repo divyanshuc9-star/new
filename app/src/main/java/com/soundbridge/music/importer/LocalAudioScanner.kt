@@ -2,6 +2,7 @@ package com.soundbridge.music.importer
 
 import android.content.ContentUris
 import android.content.Context
+import android.os.Build
 import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -11,19 +12,48 @@ import kotlinx.coroutines.withContext
  */
 class LocalAudioScanner(private val context: Context) {
 
-    suspend fun scanAudioFiles(): List<ImportedTrack> = withContext(Dispatchers.IO) {
-        val tracks = mutableListOf<ImportedTrack>()
+    companion object {
+        const val MIN_DURATION_MS = 10_000L
+    }
+
+    suspend fun scanAudioFiles(): List<ImportedTrack> =
+        scanAudioCandidates().map { candidate ->
+            ImportedTrack(
+                title = candidate.title,
+                artist = candidate.artist,
+                album = candidate.album,
+                durationMs = candidate.durationMs,
+                source = MusicSource.LOCAL,
+                sourceUri = candidate.contentUri,
+                localContentUri = candidate.contentUri
+            )
+        }
+
+    suspend fun scanAudioCandidates(): List<LocalAudioCandidate> = withContext(Dispatchers.IO) {
+        val candidates = mutableListOf<LocalAudioCandidate>()
         val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
 
-        val projection = arrayOf(
-            MediaStore.Audio.Media._ID,
-            MediaStore.Audio.Media.TITLE,
-            MediaStore.Audio.Media.ARTIST,
-            MediaStore.Audio.Media.ALBUM,
-            MediaStore.Audio.Media.DURATION
-        )
+        val projection = buildList {
+            add(MediaStore.Audio.Media._ID)
+            add(MediaStore.Audio.Media.TITLE)
+            add(MediaStore.Audio.Media.ARTIST)
+            add(MediaStore.Audio.Media.ALBUM)
+            add(MediaStore.Audio.Media.DURATION)
+            add(MediaStore.Audio.Media.DISPLAY_NAME)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.Audio.Media.RELATIVE_PATH)
+            }
+        }.toTypedArray()
 
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+        val selectionParts = mutableListOf(
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0",
+            "${MediaStore.Audio.Media.DURATION} >= $MIN_DURATION_MS"
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            selectionParts += "${MediaStore.Audio.Media.IS_TRASHED} = 0"
+            selectionParts += "${MediaStore.Audio.Media.IS_PENDING} = 0"
+        }
+        val selection = selectionParts.joinToString(" AND ")
         val sortOrder = "${MediaStore.Audio.Media.TITLE} ASC"
 
         context.contentResolver.query(
@@ -38,10 +68,31 @@ class LocalAudioScanner(private val context: Context) {
             val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
             val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
             val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+            val displayNameCol = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+            val relativePathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
+            } else {
+                -1
+            }
 
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idCol)
-                val title = cursor.getString(titleCol).orEmpty().ifBlank { "Untitled Track" }
+                val displayName = if (displayNameCol >= 0) {
+                    cursor.getString(displayNameCol)?.takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
+                val relativePath = if (relativePathCol >= 0) {
+                    cursor.getString(relativePathCol)?.takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
+                val rawTitle = cursor.getString(titleCol).orEmpty().trim()
+                val title = when {
+                    rawTitle.isNotBlank() && !rawTitle.equals("<unknown>", ignoreCase = true) -> rawTitle
+                    !displayName.isNullOrBlank() -> displayName.substringBeforeLast('.').replace('_', ' ').ifBlank { "Untitled Track" }
+                    else -> "Untitled Track"
+                }
                 val artist = cursor.getString(artistCol)
                     .orEmpty()
                     .takeIf { it != "<unknown>" && it.isNotBlank() }
@@ -53,18 +104,19 @@ class LocalAudioScanner(private val context: Context) {
                 val durationMs = cursor.getLong(durationCol).coerceAtLeast(0L)
                 val contentUri = ContentUris.withAppendedId(collection, id).toString()
 
-                tracks += ImportedTrack(
+                candidates += LocalAudioCandidate(
+                    id = id,
                     title = title,
                     artist = artist,
                     album = album,
                     durationMs = durationMs,
-                    source = MusicSource.LOCAL,
-                    sourceUri = contentUri,
-                    localContentUri = contentUri
+                    contentUri = contentUri,
+                    displayName = displayName,
+                    relativePath = relativePath
                 )
             }
         }
 
-        tracks
+        candidates
     }
 }

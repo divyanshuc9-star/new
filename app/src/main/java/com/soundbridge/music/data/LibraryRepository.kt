@@ -2,6 +2,7 @@ package com.soundbridge.music.data
 
 import android.content.Context
 import android.net.Uri
+import com.soundbridge.music.importer.AmazonMusicMetadataFetcher
 import com.soundbridge.music.importer.ImportResult
 import com.soundbridge.music.importer.ImportedPlaylist
 import com.soundbridge.music.importer.ImportedTrack
@@ -14,6 +15,7 @@ import com.soundbridge.music.importer.TrackMatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 class LibraryRepository(
     private val context: Context,
@@ -23,33 +25,60 @@ class LibraryRepository(
 
     fun observeAllTracks(): Flow<List<TrackEntity>> = dao.observeAllTracks()
 
+    fun observeLocalTracks(): Flow<List<TrackEntity>> = dao.observeLocalTracks()
+
     fun observePlaylists(): Flow<List<PlaylistWithTracks>> = dao.observePlaylistsWithTracks()
 
+    suspend fun getLocalTracks(): List<TrackEntity> = withContext(Dispatchers.IO) {
+        dao.getLocalPlayableTracks()
+    }
+
     /**
-     * Scans local device audio via MediaStore, inserts new tracks, and automatically
-     * re-matches previously imported Spotify / Amazon Music tracks to local files.
+     * Scans local device audio via MediaStore, clears stale URIs for removed files,
+     * inserts new tracks, and automatically re-matches imported streaming tracks.
      */
     suspend fun scanLocalAudioAndMatch(): Pair<Int, Int> = withContext(Dispatchers.IO) {
-        val scanned = localScanner.scanAudioFiles()
+        val scanned = localScanner.scanAudioCandidates()
+        val currentUris = scanned.map { it.contentUri }.toSet()
+
+        // Clear stale localContentUri references only when MediaStore returned audio files,
+        // so an empty scan (permission loss, partial access, unmounted storage, or transient
+        // failure) never wipes existing local/matched URIs.
+        if (currentUris.isNotEmpty()) {
+            val existingLocalTracks = dao.getLocalPlayableTracks()
+            for (existingLocal in existingLocalTracks) {
+                val uri = existingLocal.localContentUri
+                if (!uri.isNullOrBlank() && uri !in currentUris) {
+                    dao.clearLocalMatchByUri(uri)
+                }
+            }
+        }
+
         var inserted = 0
-        for (track in scanned) {
-            val existing = dao.findTrackByTitleAndArtist(track.title, track.artist)
+        for (candidate in scanned) {
+            val existing = dao.findTrackByTitleAndArtist(candidate.title, candidate.artist)
             if (existing == null) {
                 dao.insertTrack(
                     TrackEntity(
-                        title = track.title,
-                        artist = track.artist,
-                        album = track.album,
-                        durationMs = track.durationMs,
+                        title = candidate.title,
+                        artist = candidate.artist,
+                        album = candidate.album,
+                        durationMs = candidate.durationMs,
+                        isrc = candidate.isrc,
                         source = MusicSource.LOCAL,
-                        sourceUri = track.sourceUri,
-                        localContentUri = track.localContentUri,
+                        sourceUri = candidate.contentUri,
+                        localContentUri = candidate.contentUri,
                         matchConfidence = 1.0f
                     )
                 )
                 inserted++
-            } else if (existing.localContentUri.isNullOrBlank() && track.localContentUri != null) {
-                dao.updateLocalMatch(existing.id, track.localContentUri, 1.0f)
+            } else {
+                if (existing.localContentUri.isNullOrBlank()) {
+                    dao.updateLocalMatch(existing.id, candidate.contentUri, 1.0f)
+                }
+                if (candidate.isrc != null || existing.sourceUri.isNullOrBlank()) {
+                    dao.updateTrackSourceMetadata(existing.id, candidate.isrc, candidate.contentUri)
+                }
             }
         }
         val rematched = rematchAllUnmatchedTracks()
@@ -57,97 +86,161 @@ class LibraryRepository(
     }
 
     /**
-     * Imports a playlist from a CSV, M3U/M3U8, or JSON file selected via Android SAF.
+     * Imports a playlist from a CSV, TSV, M3U/M3U8, JSON, or TXT file selected via Android SAF
+     * or shared via Android intent.
      */
     suspend fun importFromFileUri(uri: Uri, displayName: String): ImportResult =
         withContext(Dispatchers.IO) {
-            val content = context.contentResolver.openInputStream(uri)
-                ?.bufferedReader()
-                ?.use { it.readText() }
-                .orEmpty()
+            val content = try {
+                val stream = context.contentResolver.openInputStream(uri)
+                    ?: throw IOException("Unable to open selected file \"$displayName\".")
+                stream.bufferedReader().use { it.readText() }
+            } catch (e: SecurityException) {
+                throw IllegalStateException(
+                    "Permission denied while reading \"$displayName\". Please pick the file again.",
+                    e
+                )
+            } catch (e: IOException) {
+                throw IllegalStateException(
+                    "Could not read \"$displayName\": ${e.message ?: "I/O error"}",
+                    e
+                )
+            }
+
+            if (content.isBlank()) {
+                throw IllegalStateException("\"$displayName\" is empty.")
+            }
+
             val parsed = PlaylistParsers.parseByExtension(content, displayName)
-            persistImportedPlaylist(parsed)
+            val warnings = if (parsed.tracks.isEmpty()) {
+                listOf("No tracks were detected in \"$displayName\". Check that it is a valid CSV, M3U/M3U8, JSON, or 'Artist - Title' text file.")
+            } else {
+                emptyList()
+            }
+            persistImportedPlaylist(parsed, warnings = warnings)
         }
 
     /**
-     * Imports raw playlist text (CSV/M3U/JSON) directly.
+     * Imports raw playlist text (auto-detecting M3U, JSON, CSV/TSV, or plain-text 'Artist - Title').
      */
     suspend fun importFromRawText(
         content: String,
         playlistName: String,
-        sourceHint: MusicSource = MusicSource.UNKNOWN
+        sourceHint: MusicSource = MusicSource.AMAZON_MUSIC
     ): ImportResult = withContext(Dispatchers.IO) {
+        val cleanName = playlistName.trim().ifBlank { "Imported Playlist" }
         val parsed = PlaylistParsers.parseByExtension(
             content = content,
-            fileName = "$playlistName.csv",
+            fileName = "",
             fallbackSource = sourceHint
         )
-        persistImportedPlaylist(parsed)
+        val playlist = parsed.copy(name = cleanName)
+        val warnings = if (playlist.tracks.isEmpty()) {
+            listOf("No tracks found in pasted text. Try lines like 'Artist - Title', or paste CSV/M3U/JSON.")
+        } else {
+            emptyList()
+        }
+        persistImportedPlaylist(playlist, warnings = warnings)
     }
 
     /**
-     * Parses a pasted streaming URL (Spotify, Amazon Music, Apple Music, YouTube Music)
-     * and creates a linked playlist entry ready for handoff or companion CSV import.
+     * Parses a streaming playlist URL. For Amazon Music URLs, performs a best-effort public
+     * metadata fetch via [AmazonMusicMetadataFetcher] (OpenGraph / JSON-LD) and auto-matches
+     * extracted tracks to local device audio. Falls back gracefully with clear DRM-respecting
+     * guidance when a playlist is private, JS-only, or blocked.
      */
     suspend fun importFromUrl(rawUrl: String, customName: String? = null): ImportResult =
         withContext(Dispatchers.IO) {
             val parsed = PlaylistUrlParser.parse(rawUrl)
-            val label = customName?.takeIf { it.isNotBlank() }
-                ?: "${parsed.source.displayName} ${parsed.entityType.replaceFirstChar { it.uppercase() }}"
+            val cleanCustomName = customName?.trim()?.takeIf { it.isNotBlank() }
 
+            if (parsed.source == MusicSource.AMAZON_MUSIC) {
+                val fetchResult = AmazonMusicMetadataFetcher.fetchPlaylist(parsed.originalUrl)
+                val resolvedUrl = fetchResult.resolvedUrl ?: parsed.originalUrl
+                val fetchedPlaylist = fetchResult.playlist
+                if (fetchedPlaylist != null && fetchedPlaylist.tracks.isNotEmpty()) {
+                    val playlist = fetchedPlaylist.copy(
+                        name = cleanCustomName ?: fetchedPlaylist.name,
+                        sourceUrl = resolvedUrl
+                    )
+                    return@withContext persistImportedPlaylist(playlist, warnings = fetchResult.warnings)
+                }
+
+                val fallbackName = cleanCustomName
+                    ?: "${parsed.source.displayName} ${parsed.entityType.replaceFirstChar { it.uppercase() }}"
+                val bookmark = ImportedPlaylist(
+                    name = fallbackName,
+                    description = "Linked from Amazon Music ($resolvedUrl)",
+                    source = MusicSource.AMAZON_MUSIC,
+                    sourceUrl = resolvedUrl,
+                    tracks = emptyList()
+                )
+                return@withContext persistImportedPlaylist(
+                    playlist = bookmark,
+                    warnings = fetchResult.warnings.ifEmpty {
+                        listOf(
+                            "Saved Amazon Music URL. To import all tracks, export as CSV/M3U/JSON (e.g. via TuneMyMusic or Soundiiz) or paste the tracklist above."
+                        )
+                    }
+                )
+            }
+
+            val label = cleanCustomName
+                ?: "${parsed.source.displayName} ${parsed.entityType.replaceFirstChar { it.uppercase() }}"
             val playlist = ImportedPlaylist(
                 name = label,
                 description = "Linked from ${parsed.source.displayName} (${parsed.originalUrl})",
                 source = parsed.source,
                 sourceUrl = parsed.originalUrl,
-                tracks = listOf(
-                    ImportedTrack(
-                        title = label,
-                        artist = parsed.source.displayName,
-                        source = parsed.source,
-                        sourceUri = parsed.originalUrl
-                    )
-                )
+                tracks = emptyList()
             )
 
             persistImportedPlaylist(
-                playlist,
+                playlist = playlist,
                 warnings = listOf(
-                    "Direct URL saved for ${parsed.source.displayName}. For full tracklists, export the playlist as CSV/JSON and import it above."
+                    "Direct URL saved for ${parsed.source.displayName}. For full tracklists, export the playlist as CSV, M3U, or JSON, or paste the tracklist in the Import tab."
                 )
             )
         }
 
     /**
-     * Loads sample Spotify and Amazon Music playlists so users can explore the UI immediately.
+     * Loads sample Spotify and Amazon Music playlists (deduplicated so repeated taps won't duplicate).
+     * Returns the number of newly added sample playlists.
      */
-    suspend fun seedSampleImports() = withContext(Dispatchers.IO) {
-        val spotifyCsv = """
-            Track Name,Artist Name(s),Album Name,Duration (ms),ISRC,Track URI
-            Blinding Lights,The Weeknd,After Hours,200040,USUG11904158,spotify:track:0VjIjW4GlUZAMYd2vXMi3b
-            Levitating,Dua Lipa,Future Nostalgia,203064,GBAHT1901300,spotify:track:463CkQjx2Zk1yXoBuierM9
-            Heat Waves,Glass Animals,Dreamland,238805,GBUM72000433,spotify:track:3USxtqRwSYz57Ewm6wWRMp
-            Midnight City,M83,Hurry Up We're Dreaming,243960,FR6V81101120,spotify:track:1eyzqe2QqGZUmfcPZtrIyt
-        """.trimIndent()
+    suspend fun seedSampleImports(): Int = withContext(Dispatchers.IO) {
+        var added = 0
+        if (!dao.playlistExists("Spotify Night Drive", MusicSource.SPOTIFY)) {
+            val spotifyCsv = """
+                Track Name,Artist Name(s),Album Name,Duration (ms),ISRC,Track URI
+                Blinding Lights,The Weeknd,After Hours,200040,USUG11904158,spotify:track:0VjIjW4GlUZAMYd2vXMi3b
+                Levitating,Dua Lipa,Future Nostalgia,203064,GBAHT1901300,spotify:track:463CkQjx2Zk1yXoBuierM9
+                Heat Waves,Glass Animals,Dreamland,238805,GBUM72000433,spotify:track:3USxtqRwSYz57Ewm6wWRMp
+                Midnight City,M83,Hurry Up We're Dreaming,243960,FR6V81101120,spotify:track:1eyzqe2QqGZUmfcPZtrIyt
+            """.trimIndent()
+            persistImportedPlaylist(
+                PlaylistParsers.parseCsv(spotifyCsv, "Spotify Night Drive", MusicSource.SPOTIFY)
+            )
+            added++
+        }
 
-        val amazonCsv = """
-            Title,Artist,Album,Duration,URL
-            Starboy,The Weeknd; Daft Punk,Starboy,3:50,https://music.amazon.com/search/Starboy+The+Weeknd
-            As It Was,Harry Styles,Harry's House,2:47,https://music.amazon.com/search/As+It+Was+Harry+Styles
-            Lose Yourself,Eminem,8 Mile,5:26,https://music.amazon.com/search/Lose+Yourself+Eminem
-            Believer,Imagine Dragons,Evolve,3:24,https://music.amazon.com/search/Believer+Imagine+Dragons
-        """.trimIndent()
-
-        persistImportedPlaylist(
-            PlaylistParsers.parseCsv(spotifyCsv, "Spotify Night Drive", MusicSource.SPOTIFY)
-        )
-        persistImportedPlaylist(
-            PlaylistParsers.parseCsv(amazonCsv, "Amazon Prime Workout", MusicSource.AMAZON_MUSIC)
-        )
+        if (!dao.playlistExists("Amazon Prime Workout", MusicSource.AMAZON_MUSIC)) {
+            val amazonCsv = """
+                Title,Artist,Album,Duration,URL
+                Starboy,The Weeknd; Daft Punk,Starboy,3:50,https://music.amazon.com/search/Starboy+The+Weeknd
+                As It Was,Harry Styles,Harry's House,2:47,https://music.amazon.com/search/As+It+Was+Harry+Styles
+                Lose Yourself,Eminem,8 Mile,5:26,https://music.amazon.com/search/Lose+Yourself+Eminem
+                Believer,Imagine Dragons,Evolve,3:24,https://music.amazon.com/search/Believer+Imagine+Dragons
+            """.trimIndent()
+            persistImportedPlaylist(
+                PlaylistParsers.parseCsv(amazonCsv, "Amazon Prime Workout", MusicSource.AMAZON_MUSIC)
+            )
+            added++
+        }
+        added
     }
 
     /**
-     * Attempts to fuzzy-match all imported streaming tracks against local device audio files.
+     * Attempts to fuzzy-match (and ISRC-match) all unmatched streaming tracks against local audio files.
      */
     suspend fun rematchAllUnmatchedTracks(): Int = withContext(Dispatchers.IO) {
         val localCandidates = dao.getLocalPlayableTracks().map {
@@ -157,19 +250,23 @@ class LibraryRepository(
                 artist = it.artist,
                 album = it.album,
                 durationMs = it.durationMs,
-                contentUri = it.localContentUri.orEmpty()
+                contentUri = it.localContentUri.orEmpty(),
+                isrc = it.isrc
             )
         }
         if (localCandidates.isEmpty()) return@withContext 0
 
         var matchedCount = 0
-        val unmatched = dao.getAllTracksOnce().filter { it.localContentUri.isNullOrBlank() }
+        val unmatched = dao.getAllTracksOnce().filter {
+            it.source != MusicSource.LOCAL && it.localContentUri.isNullOrBlank()
+        }
         for (track in unmatched) {
             val imported = ImportedTrack(
                 title = track.title,
                 artist = track.artist,
                 album = track.album,
                 durationMs = track.durationMs,
+                isrc = track.isrc,
                 source = track.source,
                 sourceUri = track.sourceUri
             )
@@ -180,6 +277,14 @@ class LibraryRepository(
             }
         }
         matchedCount
+    }
+
+    suspend fun manualMatchTrack(trackId: Long, localUri: String) = withContext(Dispatchers.IO) {
+        dao.updateLocalMatch(trackId, localUri, 1.0f)
+    }
+
+    suspend fun unlinkLocalMatch(trackId: Long) = withContext(Dispatchers.IO) {
+        dao.clearLocalMatch(trackId)
     }
 
     suspend fun deletePlaylist(playlistId: Long) = withContext(Dispatchers.IO) {
@@ -197,7 +302,8 @@ class LibraryRepository(
                 artist = it.artist,
                 album = it.album,
                 durationMs = it.durationMs,
-                contentUri = it.localContentUri.orEmpty()
+                contentUri = it.localContentUri.orEmpty(),
+                isrc = it.isrc
             )
         }
 
@@ -214,7 +320,9 @@ class LibraryRepository(
         playlist.tracks.forEachIndexed { index, track ->
             val match = if (track.localContentUri == null) {
                 TrackMatcher.matchTrack(track, localCandidates)
-            } else null
+            } else {
+                null
+            }
 
             val resolvedLocalUri = track.localContentUri ?: match?.localContentUri
             val confidence = if (track.localContentUri != null) 1f else match?.confidence ?: 0f
@@ -224,6 +332,9 @@ class LibraryRepository(
             val trackId = if (existing != null) {
                 if (existing.localContentUri.isNullOrBlank() && resolvedLocalUri != null) {
                     dao.updateLocalMatch(existing.id, resolvedLocalUri, confidence)
+                }
+                if (!track.isrc.isNullOrBlank() || !track.sourceUri.isNullOrBlank()) {
+                    dao.updateTrackSourceMetadata(existing.id, track.isrc, track.sourceUri)
                 }
                 existing.id
             } else {

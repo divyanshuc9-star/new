@@ -5,9 +5,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.soundbridge.music.data.LibraryRepository
+import com.soundbridge.music.data.PlaylistEntity
 import com.soundbridge.music.data.PlaylistWithTracks
 import com.soundbridge.music.data.TrackEntity
 import com.soundbridge.music.importer.MusicSource
+import com.soundbridge.music.importer.PlaylistUrlParser
 import com.soundbridge.music.player.HybridPlaybackController
 import com.soundbridge.music.player.PlayerUiState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +22,7 @@ import kotlinx.coroutines.launch
 
 data class MainUiState(
     val tracks: List<TrackEntity> = emptyList(),
+    val localTracks: List<TrackEntity> = emptyList(),
     val playlists: List<PlaylistWithTracks> = emptyList(),
     val selectedSourceFilter: MusicSource? = null,
     val searchQuery: String = "",
@@ -36,16 +39,20 @@ class MainViewModel(
     private val _searchQuery = MutableStateFlow("")
     private val _isBusy = MutableStateFlow(false)
     private val _feedback = MutableStateFlow<String?>(null)
+    private val _requestedTab = MutableStateFlow<Int?>(null)
+
+    private val urlExtractRegex = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
 
     val playerState: StateFlow<PlayerUiState> = playbackController.state
+    val requestedTab: StateFlow<Int?> = _requestedTab.asStateFlow()
 
     val uiState: StateFlow<MainUiState> = combine(
-        repository.observeAllTracks(),
+        combine(repository.observeAllTracks(), repository.observeLocalTracks()) { all, local -> all to local },
         repository.observePlaylists(),
         _selectedSource,
         _searchQuery,
         combine(_isBusy, _feedback) { busy, msg -> busy to msg }
-    ) { tracks, playlists, sourceFilter, query, (busy, feedback) ->
+    ) { (tracks, localTracks), playlists, sourceFilter, query, (busy, feedback) ->
         val filtered = tracks.filter { track ->
             val matchesSource = sourceFilter == null || track.source == sourceFilter
             val matchesQuery = query.isBlank() ||
@@ -57,6 +64,7 @@ class MainViewModel(
 
         MainUiState(
             tracks = filtered,
+            localTracks = localTracks,
             playlists = playlists,
             selectedSourceFilter = sourceFilter,
             searchQuery = query,
@@ -81,12 +89,57 @@ class MainViewModel(
         _feedback.value = null
     }
 
+    fun notify(message: String) {
+        _feedback.value = message
+    }
+
+    fun consumeRequestedTab() {
+        _requestedTab.value = null
+    }
+
     fun playTrack(track: TrackEntity) {
         playbackController.playTrack(track)
     }
 
+    fun playPlaylist(item: PlaylistWithTracks, startIndex: Int = 0) {
+        val playable = item.orderedTracks.filter { it.isPlayableLocally && !it.localContentUri.isNullOrBlank() }
+        if (playable.isEmpty()) {
+            _feedback.value = "No locally matched tracks in \"${item.playlist.name}\" yet. Scan device audio or match files manually."
+            return
+        }
+        playbackController.playQueue(playable, startIndex)
+    }
+
+    fun playTrackInPlaylist(item: PlaylistWithTracks, track: TrackEntity) {
+        if (track.isPlayableLocally && !track.localContentUri.isNullOrBlank()) {
+            val playable = item.orderedTracks.filter { it.isPlayableLocally && !it.localContentUri.isNullOrBlank() }
+            val index = playable.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+            playbackController.playQueue(playable, index)
+        } else {
+            val preferredHost = PlaylistUrlParser.extractAmazonHost(item.playlist.sourceUrl)
+            playbackController.openInSourceApp(track, preferredHost = preferredHost)
+        }
+    }
+
+    fun skipNext() {
+        playbackController.skipNext()
+    }
+
+    fun skipPrevious() {
+        playbackController.skipPrevious()
+    }
+
     fun openInSourceApp(track: TrackEntity) {
         playbackController.openInSourceApp(track)
+    }
+
+    fun openPlaylistInSourceApp(playlist: PlaylistEntity) {
+        val url = playlist.sourceUrl
+        if (url.isNullOrBlank()) {
+            _feedback.value = "No source URL saved for \"${playlist.name}\"."
+            return
+        }
+        playbackController.openUrl(url, playlist.source)
     }
 
     fun togglePlayPause() {
@@ -107,26 +160,79 @@ class MainViewModel(
     fun importFile(uri: Uri, displayName: String) {
         runTask("Importing $displayName...") {
             val result = repository.importFromFileUri(uri, displayName)
-            "Imported \"${result.playlistName}\" (${result.importedCount} tracks, ${result.matchedLocalCount} matched locally)."
+            val warning = result.warnings.firstOrNull()?.let { "\n$it" }.orEmpty()
+            "Imported \"${result.playlistName}\" (${result.importedCount} tracks, ${result.matchedLocalCount} matched locally).$warning"
+        }
+    }
+
+    fun importFromRawText(
+        playlistName: String,
+        rawText: String,
+        source: MusicSource = MusicSource.AMAZON_MUSIC
+    ) {
+        if (rawText.isBlank()) {
+            _feedback.value = "Paste a tracklist, CSV, M3U, or JSON first."
+            return
+        }
+        runTask("Importing tracklist...") {
+            val result = repository.importFromRawText(
+                content = rawText,
+                playlistName = playlistName,
+                sourceHint = source
+            )
+            val warning = result.warnings.firstOrNull()?.let { "\n$it" }.orEmpty()
+            "Imported \"${result.playlistName}\" (${result.importedCount} tracks, ${result.matchedLocalCount} matched locally).$warning"
         }
     }
 
     fun importUrl(rawUrl: String, customName: String?) {
         if (rawUrl.isBlank()) {
-            _feedback.value = "Paste a Spotify, Amazon Music, Apple Music, or YouTube Music URL first."
+            _feedback.value = "Paste an Amazon Music, Spotify, Apple Music, or YouTube Music URL first."
             return
         }
-        runTask("Linking playlist URL...") {
+        runTask("Importing playlist from URL...") {
             val result = repository.importFromUrl(rawUrl, customName)
             val warning = result.warnings.firstOrNull()?.let { "\n$it" }.orEmpty()
-            "Saved \"${result.playlistName}\" from ${result.source.displayName}.$warning"
+            if (result.importedCount > 0) {
+                "Imported \"${result.playlistName}\" (${result.importedCount} tracks, ${result.matchedLocalCount} matched locally).$warning"
+            } else {
+                "Saved \"${result.playlistName}\" from ${result.source.displayName}.$warning"
+            }
+        }
+    }
+
+    fun handleIncomingShare(textOrUrl: String?, fileUri: Uri?, fileName: String?) {
+        _requestedTab.value = 1 // Navigate to Import tab
+        if (fileUri != null) {
+            val safeName = fileName?.takeIf { it.isNotBlank() } ?: "shared_playlist"
+            importFile(fileUri, safeName)
+            return
+        }
+
+        val text = textOrUrl?.trim().orEmpty()
+        if (text.isEmpty()) return
+
+        val nonBlankLines = text.lines().filter { it.isNotBlank() }
+        val extractedUrl = urlExtractRegex.find(text)?.value?.trimEnd('.', ',', ')', ']')
+        if (extractedUrl != null && nonBlankLines.size <= 2) {
+            importUrl(extractedUrl, null)
+        } else {
+            importFromRawText(
+                playlistName = "Shared Playlist",
+                rawText = text,
+                source = MusicSource.AMAZON_MUSIC
+            )
         }
     }
 
     fun loadSampleImports() {
         runTask("Loading sample Spotify & Amazon Music playlists...") {
-            repository.seedSampleImports()
-            "Loaded sample Spotify & Amazon Music playlists!"
+            val added = repository.seedSampleImports()
+            if (added > 0) {
+                "Loaded $added sample playlists!"
+            } else {
+                "Sample playlists are already in your library."
+            }
         }
     }
 
@@ -134,7 +240,21 @@ class MainViewModel(
         runTask("Matching imported tracks against local audio...") {
             val matched = repository.rematchAllUnmatchedTracks()
             if (matched > 0) "Matched $matched imported tracks to local files!"
-            else "No new local matches found. Scan device audio if you haven't yet."
+            else "No new local matches found. Scan device audio or match tracks manually in Playlists."
+        }
+    }
+
+    fun manualMatchTrack(trackId: Long, localUri: String) {
+        runTask("Linking local audio file...") {
+            repository.manualMatchTrack(trackId, localUri)
+            "Track linked to local audio file!"
+        }
+    }
+
+    fun unlinkLocalMatch(trackId: Long) {
+        runTask("Unlinking local audio file...") {
+            repository.unlinkLocalMatch(trackId)
+            "Local match removed."
         }
     }
 
@@ -146,6 +266,10 @@ class MainViewModel(
     }
 
     private fun runTask(initialMessage: String, block: suspend () -> String) {
+        if (_isBusy.value) {
+            _feedback.value = "Another import or scan is already running. Please wait."
+            return
+        }
         viewModelScope.launch {
             _isBusy.value = true
             _feedback.value = initialMessage

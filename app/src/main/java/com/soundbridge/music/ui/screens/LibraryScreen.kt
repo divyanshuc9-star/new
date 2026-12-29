@@ -56,7 +56,7 @@ fun LibraryScreen(
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "${uiState.tracks.size} tracks across local files & streaming imports",
+            text = "${uiState.tracks.size} tracks • ${uiState.tracks.count { it.isPlayableLocally }} playable locally",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

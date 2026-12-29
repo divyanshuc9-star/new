@@ -44,4 +44,54 @@ class PlaylistUrlParserTest {
         assertTrue(handoff.startsWith("https://music.amazon.com/search/"))
         assertTrue("Starboy" in handoff)
     }
+
+    @Test
+    fun parseAmazonMusicUrls_supportsRegionalDomainsLocaleAndEntityTypes() {
+        val ukAlbum = PlaylistUrlParser.parse("https://music.amazon.co.uk/albums/B08EXAMPLE?ref=dm_sh")
+        assertEquals(MusicSource.AMAZON_MUSIC, ukAlbum.source)
+        assertEquals("album", ukAlbum.entityType)
+        assertEquals("B08EXAMPLE", ukAlbum.entityId)
+
+        val deTrack = PlaylistUrlParser.parse("https://music.amazon.de/tracks/B09TRACK1")
+        assertEquals(MusicSource.AMAZON_MUSIC, deTrack.source)
+        assertEquals("track", deTrack.entityType)
+        assertEquals("B09TRACK1", deTrack.entityId)
+
+        val localePlaylist = PlaylistUrlParser.parse("https://music.amazon.com/es-us/playlists/B07LOCALE9")
+        assertEquals(MusicSource.AMAZON_MUSIC, localePlaylist.source)
+        assertEquals("playlist", localePlaylist.entityType)
+        assertEquals("B07LOCALE9", localePlaylist.entityId)
+
+        val jpCatalog = PlaylistUrlParser.parse("https://music.amazon.co.jp/catalog/B01CAT123")
+        assertEquals(MusicSource.AMAZON_MUSIC, jpCatalog.source)
+        assertEquals("catalog", jpCatalog.entityType)
+        assertEquals("B01CAT123", jpCatalog.entityId)
+    }
+
+    @Test
+    fun parseAmazonShortLinks_detectsAmazonMusic() {
+        val amznTo = PlaylistUrlParser.parse("https://amzn.to/3AbCdEf")
+        assertEquals(MusicSource.AMAZON_MUSIC, amznTo.source)
+        assertEquals("3AbCdEf", amznTo.entityId)
+
+        val amznEu = PlaylistUrlParser.parse("https://amzn.eu/d/xyz987")
+        assertEquals(MusicSource.AMAZON_MUSIC, amznEu.source)
+
+        val aCo = PlaylistUrlParser.parse("https://a.co/abc123")
+        assertEquals(MusicSource.AMAZON_MUSIC, aCo.source)
+        assertEquals("abc123", aCo.entityId)
+    }
+
+    @Test
+    fun buildPlaybackHandoffUrl_preservesPreferredRegionalAmazonHost() {
+        val handoff = PlaylistUrlParser.buildPlaybackHandoffUrl(
+            title = "Kesariya",
+            artist = "Arijit Singh",
+            source = MusicSource.AMAZON_MUSIC,
+            sourceUri = null,
+            preferredHost = "music.amazon.in"
+        )
+        assertTrue(handoff.startsWith("https://music.amazon.in/search/"))
+        assertTrue("Kesariya" in handoff)
+    }
 }

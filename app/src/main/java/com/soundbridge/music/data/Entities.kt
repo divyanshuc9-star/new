@@ -79,8 +79,20 @@ data class PlaylistWithTracks(
             entityColumn = "trackId"
         )
     )
-    val tracks: List<TrackEntity>
+    val tracks: List<TrackEntity>,
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "playlistId"
+    )
+    val crossRefs: List<PlaylistTrackCrossRef>
 ) {
+    val orderedTracks: List<TrackEntity>
+        get() {
+            if (crossRefs.isEmpty()) return tracks
+            val positions = crossRefs.associate { it.trackId to it.position }
+            return tracks.sortedBy { positions[it.id] ?: Int.MAX_VALUE }
+        }
+
     val localMatchedCount: Int get() = tracks.count { it.isPlayableLocally }
     val matchRatio: Float
         get() = if (tracks.isEmpty()) 0f else localMatchedCount.toFloat() / tracks.size.toFloat()

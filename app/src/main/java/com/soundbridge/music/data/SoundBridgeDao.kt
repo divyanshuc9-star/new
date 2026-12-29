@@ -17,7 +17,10 @@ interface SoundBridgeDao {
     @Query("SELECT * FROM tracks WHERE source = :source ORDER BY title ASC")
     fun observeTracksBySource(source: MusicSource): Flow<List<TrackEntity>>
 
-    @Query("SELECT * FROM tracks WHERE localContentUri IS NOT NULL")
+    @Query("SELECT * FROM tracks WHERE source = 'LOCAL' AND localContentUri IS NOT NULL ORDER BY title ASC")
+    fun observeLocalTracks(): Flow<List<TrackEntity>>
+
+    @Query("SELECT * FROM tracks WHERE source = 'LOCAL' AND localContentUri IS NOT NULL")
     suspend fun getLocalPlayableTracks(): List<TrackEntity>
 
     @Query("SELECT * FROM tracks")
@@ -35,6 +38,15 @@ interface SoundBridgeDao {
     @Query("UPDATE tracks SET localContentUri = :localUri, matchConfidence = :confidence WHERE id = :trackId")
     suspend fun updateLocalMatch(trackId: Long, localUri: String, confidence: Float)
 
+    @Query("UPDATE tracks SET localContentUri = NULL, matchConfidence = 0 WHERE id = :trackId")
+    suspend fun clearLocalMatch(trackId: Long)
+
+    @Query("UPDATE tracks SET localContentUri = NULL, matchConfidence = 0 WHERE localContentUri = :localUri")
+    suspend fun clearLocalMatchByUri(localUri: String)
+
+    @Query("UPDATE tracks SET isrc = COALESCE(NULLIF(isrc, ''), :isrc), sourceUri = COALESCE(NULLIF(sourceUri, ''), :sourceUri) WHERE id = :trackId")
+    suspend fun updateTrackSourceMetadata(trackId: Long, isrc: String?, sourceUri: String?)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPlaylist(playlist: PlaylistEntity): Long
 
@@ -44,6 +56,9 @@ interface SoundBridgeDao {
     @Transaction
     @Query("SELECT * FROM playlists ORDER BY createdAtEpochMs DESC")
     fun observePlaylistsWithTracks(): Flow<List<PlaylistWithTracks>>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM playlists WHERE LOWER(name) = LOWER(:name) AND source = :source)")
+    suspend fun playlistExists(name: String, source: MusicSource): Boolean
 
     @Query("DELETE FROM playlists WHERE id = :playlistId")
     suspend fun deletePlaylist(playlistId: Long)

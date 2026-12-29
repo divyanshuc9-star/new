@@ -6,6 +6,7 @@ import android.os.Build
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Sync
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -50,13 +53,19 @@ fun ImportScreen(
     isBusy: Boolean,
     onImportFile: (Uri, String) -> Unit,
     onImportUrl: (String, String?) -> Unit,
+    onImportRawText: (String, String, MusicSource) -> Unit,
     onScanLocalAudio: () -> Unit,
     onRematchLocal: () -> Unit,
-    onLoadSamples: () -> Unit
+    onLoadSamples: () -> Unit,
+    onPermissionDenied: (String) -> Unit
 ) {
     val context = LocalContext.current
     var urlInput by remember { mutableStateOf("") }
     var playlistNameInput by remember { mutableStateOf("") }
+    var pasteNameInput by remember { mutableStateOf("") }
+    var pasteTextInput by remember { mutableStateOf("") }
+    var pasteSource by remember { mutableStateOf(MusicSource.AMAZON_MUSIC) }
+    var permissionDeniedBanner by remember { mutableStateOf<String?>(null) }
 
     val detectedSource = remember(urlInput) {
         if (urlInput.isBlank()) MusicSource.UNKNOWN else PlaylistUrlParser.detectSource(urlInput)
@@ -66,7 +75,7 @@ fun ImportScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val fileName = resolveFileName(context, uri) ?: "imported_playlist.csv"
+            val fileName = resolveFileName(context, uri) ?: "imported_playlist"
             onImportFile(uri, fileName)
         }
     }
@@ -74,7 +83,14 @@ fun ImportScreen(
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) onScanLocalAudio()
+        if (granted) {
+            permissionDeniedBanner = null
+            onScanLocalAudio()
+        } else {
+            val msg = "Audio permission is needed to scan MP3/FLAC/M4A/WAV files on your phone and match them to your Amazon Music playlist."
+            permissionDeniedBanner = msg
+            onPermissionDenied(msg)
+        }
     }
 
     val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -96,41 +112,22 @@ fun ImportScreen(
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "Bring playlists from Spotify, Amazon Music, Apple Music, or YouTube Music into SoundBridge. Because streaming audio is DRM-protected, SoundBridge imports your tracklists and auto-matches them to your local audio files for offline playback.",
+            text = "Bring your Amazon Music, Spotify, Apple Music, or YouTube Music playlists into SoundBridge. Because streaming audio is DRM-protected, SoundBridge imports playlist metadata and matches tracks to your local audio files for offline playback.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        // 1. File Import (CSV / M3U / JSON)
+        // 1. Amazon Music / Streaming URL Link Import (also works via Share Sheet!)
         ImportCard(
-            title = "Import Playlist File (CSV / M3U / JSON)",
-            subtitle = "Works with Spotify (Exportify), Amazon Music, Apple Music, and M3U8 exports.",
-            icon = Icons.Rounded.UploadFile
-        ) {
-            Button(
-                onClick = {
-                    filePicker.launch(arrayOf("text/*", "application/json", "audio/x-mpegurl", "*/*"))
-                },
-                enabled = !isBusy,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Rounded.UploadFile, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Pick CSV, M3U, or JSON File")
-            }
-        }
-
-        // 2. Playlist URL Link Parser
-        ImportCard(
-            title = "Paste Streaming Playlist URL",
-            subtitle = "Detect Spotify, Amazon Music, Apple Music, or YouTube Music links for quick handoff.",
+            title = "Import Amazon Music / Playlist URL",
+            subtitle = "Paste a public Amazon Music link (music.amazon.com, .in, .co.uk, amzn.to) or share straight from the Amazon Music app to SoundBridge.",
             icon = Icons.Rounded.Link
         ) {
             OutlinedTextField(
                 value = urlInput,
                 onValueChange = { urlInput = it },
                 label = { Text("Playlist or Track URL") },
-                placeholder = { Text("https://open.spotify.com/playlist/...") },
+                placeholder = { Text("https://music.amazon.com/user-playlists/...") },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -170,16 +167,113 @@ fun ImportScreen(
             ) {
                 Icon(Icons.Rounded.Link, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Save & Link URL")
+                Text("Import & Link URL")
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Tip: Private Amazon Music playlists cannot be read from a URL. Export as CSV/M3U/JSON (e.g. via TuneMyMusic or Soundiiz) or paste the tracklist below.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        // 2. Paste Tracklist (Plain Text / CSV / M3U / JSON)
+        ImportCard(
+            title = "Paste Tracklist (Text / CSV / M3U / JSON)",
+            subtitle = "Auto-detects 'Artist - Title' lines, CSV/TSV exports, M3U/M3U8, or JSON tracklists.",
+            icon = Icons.Rounded.EditNote
+        ) {
+            OutlinedTextField(
+                value = pasteNameInput,
+                onValueChange = { pasteNameInput = it },
+                label = { Text("Playlist Name") },
+                placeholder = { Text("My Amazon Music Playlist") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    MusicSource.AMAZON_MUSIC,
+                    MusicSource.SPOTIFY,
+                    MusicSource.APPLE_MUSIC,
+                    MusicSource.YOUTUBE_MUSIC,
+                    MusicSource.LOCAL
+                ).forEach { source ->
+                    FilterChip(
+                        selected = pasteSource == source,
+                        onClick = { pasteSource = source },
+                        label = { Text(source.shortLabel) }
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = pasteTextInput,
+                onValueChange = { pasteTextInput = it },
+                label = { Text("Tracklist") },
+                placeholder = { Text("The Weeknd - Blinding Lights\nDua Lipa - Levitating\n... or paste CSV / M3U / JSON") },
+                minLines = 4,
+                maxLines = 8,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(10.dp))
+            Button(
+                onClick = {
+                    val name = pasteNameInput.trim().ifBlank { "${pasteSource.displayName} Playlist" }
+                    onImportRawText(name, pasteTextInput, pasteSource)
+                    pasteNameInput = ""
+                    pasteTextInput = ""
+                },
+                enabled = !isBusy && pasteTextInput.isNotBlank(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.EditNote, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Import & Match Tracklist")
             }
         }
 
-        // 3. Local Device Audio Scan & Fuzzy Matching
+        // 3. File Import (CSV / TSV / M3U / JSON / TXT)
+        ImportCard(
+            title = "Import Playlist File (CSV / M3U / JSON / TXT)",
+            subtitle = "Works with Amazon Music, TuneMyMusic, Soundiiz, Spotify (Exportify), Apple Music, and M3U8 exports.",
+            icon = Icons.Rounded.UploadFile
+        ) {
+            Button(
+                onClick = {
+                    filePicker.launch(arrayOf("text/*", "application/json", "audio/x-mpegurl", "*/*"))
+                },
+                enabled = !isBusy,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.UploadFile, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Pick CSV, M3U, JSON, or TXT File")
+            }
+        }
+
+        // 4. Local Device Audio Scan & Fuzzy Matching
         ImportCard(
             title = "Scan Local Audio (MediaStore)",
-            subtitle = "Index MP3, FLAC, M4A, and WAV files on your device and auto-match imported playlists.",
+            subtitle = "Index MP3, FLAC, M4A, OGG, and WAV files on your phone and auto-match imported playlists.",
             icon = Icons.Rounded.FolderOpen
         ) {
+            if (!permissionDeniedBanner.isNullOrBlank()) {
+                Text(
+                    text = permissionDeniedBanner.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -205,10 +299,10 @@ fun ImportScreen(
             }
         }
 
-        // 4. Quick Demo Samples
+        // 5. Quick Demo Samples
         ImportCard(
             title = "Try Sample Imports",
-            subtitle = "Load example Spotify & Amazon Music playlists instantly to explore matching and playback handoff.",
+            subtitle = "Load example Amazon Music & Spotify playlists instantly to explore matching and local queue playback.",
             icon = Icons.Rounded.AutoAwesome
         ) {
             OutlinedButton(
@@ -218,7 +312,7 @@ fun ImportScreen(
             ) {
                 Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Load Sample Spotify & Amazon Playlists")
+                Text("Load Sample Amazon & Spotify Playlists")
             }
         }
 
@@ -265,12 +359,14 @@ private fun ImportCard(
 }
 
 private fun resolveFileName(context: android.content.Context, uri: Uri): String? {
-    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-        ?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (idx >= 0) return cursor.getString(idx)
+    runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) return cursor.getString(idx)
+                }
             }
-        }
+    }
     return uri.lastPathSegment
 }
