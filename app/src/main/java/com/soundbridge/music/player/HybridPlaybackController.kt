@@ -30,7 +30,8 @@ import kotlinx.coroutines.launch
 
 enum class PlaybackMode {
     LOCAL_MEDIA3,
-    EXTERNAL_HANDOFF
+    EXTERNAL_HANDOFF,
+    UNMATCHED_LOCAL
 }
 
 data class PlayerUiState(
@@ -140,7 +141,20 @@ class HybridPlaybackController(private val context: Context) {
         if (track.isPlayableLocally && !track.localContentUri.isNullOrBlank()) {
             playQueue(listOf(track), startIndex = 0)
         } else {
-            openInSourceApp(track)
+            // Stay inside SoundBridge — never auto-redirect to Amazon Music / Spotify.
+            // User can match a local file in-app or explicitly tap "OPEN IN ..." if desired.
+            mediaController?.pause()
+            stopPositionTicker()
+            _state.value = PlayerUiState(
+                currentTrack = track,
+                queue = _state.value.queue,
+                currentIndex = _state.value.currentIndex,
+                isPlaying = false,
+                playbackMode = PlaybackMode.UNMATCHED_LOCAL,
+                positionMs = 0L,
+                durationMs = track.durationMs,
+                statusBanner = "NO LOCAL FILE MATCHED // TAP TO MATCH"
+            )
         }
     }
 
@@ -292,8 +306,12 @@ class HybridPlaybackController(private val context: Context) {
         val current = _state.value
         if (current.playbackMode == PlaybackMode.LOCAL_MEDIA3 && controller != null) {
             if (controller.isPlaying) controller.pause() else controller.play()
+        } else if (current.currentTrack?.isPlayableLocally == true) {
+            current.currentTrack?.let { playQueue(listOf(it), startIndex = 0) }
         } else {
-            current.currentTrack?.let { openInSourceApp(it) }
+            _state.update {
+                it.copy(statusBanner = "NO LOCAL FILE MATCHED // TAP TO MATCH")
+            }
         }
     }
 

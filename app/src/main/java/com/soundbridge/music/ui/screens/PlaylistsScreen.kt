@@ -382,7 +382,7 @@ private fun PlaylistCard(
 }
 
 @Composable
-private fun ManualMatchDialog(
+fun ManualMatchDialog(
     targetTrack: TrackEntity,
     localTracks: List<TrackEntity>,
     onDismiss: () -> Unit,

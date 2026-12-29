@@ -24,11 +24,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -60,11 +62,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.soundbridge.music.data.TrackEntity
 import com.soundbridge.music.importer.AmazonMusicWebViewDialog
 import com.soundbridge.music.importer.MusicSource
+import com.soundbridge.music.player.PlaybackMode
 import com.soundbridge.music.ui.screens.DotMatrixArtwork
 import com.soundbridge.music.ui.screens.ImportScreen
 import com.soundbridge.music.ui.screens.LibraryScreen
+import com.soundbridge.music.ui.screens.ManualMatchDialog
 import com.soundbridge.music.ui.screens.MiniPlayerBar
 import com.soundbridge.music.ui.screens.PlaylistsScreen
 import com.soundbridge.music.ui.screens.SourceBadge
@@ -88,6 +93,7 @@ fun SoundBridgeApp(viewModel: MainViewModel) {
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showNowPlaying by remember { mutableStateOf(false) }
+    var matchDialogTrack by remember { mutableStateOf<TrackEntity?>(null) }
     var requestedNotifPermission by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -195,8 +201,14 @@ fun SoundBridgeApp(viewModel: MainViewModel) {
                     currentTrackId = playerState.currentTrack?.id,
                     onSearchChange = viewModel::setSearchQuery,
                     onSelectSource = viewModel::setSourceFilter,
-                    onPlayTrack = viewModel::playTrack,
-                    onOpenSource = viewModel::openInSourceApp,
+                    onPlayTrack = { track ->
+                        viewModel.playTrack(track)
+                        if (!track.isPlayableLocally) showNowPlaying = true
+                    },
+                    onOpenSource = { track ->
+                        viewModel.playTrack(track)
+                        showNowPlaying = true
+                    },
                     onLoadSamples = viewModel::loadSampleImports,
                     onNavigateToImport = { selectedTab = 1 }
                 )
@@ -357,6 +369,21 @@ fun SoundBridgeApp(viewModel: MainViewModel) {
                         }
                     }
                     Spacer(Modifier.height(14.dp))
+                } else {
+                    Button(
+                        onClick = { matchDialogTrack = track },
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Link, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "MATCH LOCAL FILE",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
                 }
 
                 if (track.source != MusicSource.LOCAL) {
@@ -378,5 +405,21 @@ fun SoundBridgeApp(viewModel: MainViewModel) {
                 Spacer(Modifier.height(24.dp))
             }
         }
+    }
+
+    matchDialogTrack?.let { target ->
+        ManualMatchDialog(
+            targetTrack = target,
+            localTracks = uiState.localTracks,
+            onDismiss = { matchDialogTrack = null },
+            onSelectLocal = { local ->
+                val uri = local.localContentUri
+                if (!uri.isNullOrBlank()) {
+                    viewModel.manualMatchTrack(target.id, uri)
+                }
+                matchDialogTrack = null
+                showNowPlaying = false
+            }
+        )
     }
 }

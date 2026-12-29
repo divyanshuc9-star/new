@@ -80,6 +80,7 @@ object TrackMatcher {
         }
 
         val importedArtistTokens = artistTokens(normArtist)
+        val importedArtistMissing = isPlaceholderArtist(normArtist)
 
         var bestCandidate: LocalAudioCandidate? = null
         var bestScore = 0f
@@ -89,19 +90,9 @@ object TrackMatcher {
             val candTitle = normalize(effectiveTitle(candidate))
             val candArtist = normalize(candidate.artist)
             val candArtistTokens = artistTokens(candArtist)
+            val candArtistMissing = isPlaceholderArtist(candArtist)
 
             val titleScore = similarity(normTitle, candTitle)
-            val artistScore = when {
-                normArtist.isBlank() || candArtist.isBlank() -> 0.5f
-                normArtist == candArtist -> 1.0f
-                importedArtistTokens.intersect(candArtistTokens).isNotEmpty() -> {
-                    val overlap = importedArtistTokens.intersect(candArtistTokens).size.toFloat()
-                    val union = importedArtistTokens.union(candArtistTokens).size.toFloat()
-                    max(0.75f, overlap / max(1f, union))
-                }
-                else -> similarity(normArtist, candArtist)
-            }
-
             val durationBonus = if (imported.durationMs > 0L && candidate.durationMs > 0L) {
                 val diffMs = kotlin.math.abs(imported.durationMs - candidate.durationMs)
                 when {
@@ -111,13 +102,34 @@ object TrackMatcher {
                 }
             } else 0f
 
-            val score = ((titleScore * 0.65f) + (artistScore * 0.35f) + durationBonus).coerceIn(0f, 1f)
+            val score = if (importedArtistMissing || candArtistMissing) {
+                // When artist metadata is missing (e.g., "Unknown Artist" from Amazon Music SPA),
+                // avoid penalizing real local artist tags by matching on normalized title directly.
+                if (titleScore >= 0.82f) {
+                    (titleScore * 0.92f + durationBonus).coerceIn(0f, 1f)
+                } else {
+                    (titleScore * 0.65f + durationBonus).coerceIn(0f, 1f)
+                }
+            } else {
+                val artistScore = when {
+                    normArtist == candArtist -> 1.0f
+                    importedArtistTokens.intersect(candArtistTokens).isNotEmpty() -> {
+                        val overlap = importedArtistTokens.intersect(candArtistTokens).size.toFloat()
+                        val union = importedArtistTokens.union(candArtistTokens).size.toFloat()
+                        max(0.75f, overlap / max(1f, union))
+                    }
+                    else -> similarity(normArtist, candArtist)
+                }
+                ((titleScore * 0.65f) + (artistScore * 0.35f) + durationBonus).coerceIn(0f, 1f)
+            }
+
             if (score > bestScore) {
                 bestScore = score
                 bestCandidate = candidate
                 bestReason = when {
                     normTitle == candTitle && normArtist == candArtist -> "Exact title & artist match"
-                    titleScore >= 0.85f && artistScore >= 0.70f -> "High-confidence fuzzy match"
+                    (importedArtistMissing || candArtistMissing) && titleScore >= 0.82f -> "Title match (artist missing)"
+                    titleScore >= 0.85f -> "High-confidence fuzzy match"
                     else -> "Low-confidence similarity"
                 }
             }
@@ -132,6 +144,16 @@ object TrackMatcher {
             reason = if (matched) bestReason else "No close local file match"
         )
     }
+
+    private fun isPlaceholderArtist(normalizedArtist: String): Boolean =
+        normalizedArtist.isBlank() || normalizedArtist in setOf(
+            "unknown",
+            "unknown artist",
+            "various artists",
+            "artist",
+            "none",
+            "na"
+        )
 
     private fun effectiveTitle(candidate: LocalAudioCandidate): String {
         val raw = candidate.title.trim()

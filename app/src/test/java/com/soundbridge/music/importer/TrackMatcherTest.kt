@@ -129,4 +129,17 @@ class TrackMatcherTest {
         assertTrue(result.isMatched)
         assertEquals(20L, result.localTrackId)
     }
+
+    @Test
+    fun matchTrack_matchesUnknownArtistByTitleOnly() {
+        val imported = ImportedTrack(
+            title = "Blinding Lights",
+            artist = "Unknown Artist",
+            source = MusicSource.AMAZON_MUSIC
+        )
+        val result = TrackMatcher.matchTrack(imported, localFiles)
+        assertTrue(result.isMatched)
+        assertEquals(1L, result.localTrackId)
+        assertEquals("Title match (artist missing)", result.reason)
+    }
 }
