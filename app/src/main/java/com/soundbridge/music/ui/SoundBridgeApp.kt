@@ -71,6 +71,7 @@ import com.soundbridge.music.ui.screens.ImportScreen
 import com.soundbridge.music.ui.screens.LibraryScreen
 import com.soundbridge.music.ui.screens.ManualMatchDialog
 import com.soundbridge.music.ui.screens.MiniPlayerBar
+import com.soundbridge.music.ui.screens.NothingSeekBar
 import com.soundbridge.music.ui.screens.PlaylistsScreen
 import com.soundbridge.music.ui.screens.SourceBadge
 import com.soundbridge.music.ui.screens.formatDuration
@@ -308,7 +309,7 @@ fun SoundBridgeApp(viewModel: MainViewModel) {
 
                 if (playerState.durationMs > 0 && track.isPlayableInApp) {
                     Spacer(Modifier.height(16.dp))
-                    Slider(
+                    NothingSeekBar(
                         value = displayedPositionMs.toFloat().coerceIn(0f, playerState.durationMs.toFloat()),
                         onValueChange = {
                             isDraggingSlider = true
@@ -318,13 +319,9 @@ fun SoundBridgeApp(viewModel: MainViewModel) {
                             isDraggingSlider = false
                             viewModel.seekTo(sliderPosition.toLong())
                         },
-                        valueRange = 0f..playerState.durationMs.toFloat(),
-                        colors = SliderDefaults.colors(
-                            thumbColor = NothingRed,
-                            activeTrackColor = NothingRed,
-                            inactiveTrackColor = NothingBorder
-                        )
+                        valueRange = 0f..playerState.durationMs.toFloat()
                     )
+                    Spacer(Modifier.height(4.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween

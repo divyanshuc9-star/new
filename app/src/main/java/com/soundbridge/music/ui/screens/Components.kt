@@ -18,6 +18,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -592,6 +595,104 @@ fun MiniPlayerBar(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Custom Nothing OS dot-style seek bar replacing Material 3's bulky default Slider.
+ * Supports both tap-to-seek and smooth horizontal drag scrubbing.
+ */
+@Composable
+fun NothingSeekBar(
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1f)
+    val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
+    var isDragging by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .pointerInput(valueRange) {
+                detectTapGestures { offset ->
+                    val ratio = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    onValueChange(valueRange.start + ratio * span)
+                    onValueChangeFinished()
+                }
+            }
+            .pointerInput(valueRange) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        isDragging = true
+                        val ratio = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        onValueChange(valueRange.start + ratio * span)
+                    },
+                    onDragEnd = {
+                        isDragging = false
+                        onValueChangeFinished()
+                    },
+                    onDragCancel = {
+                        isDragging = false
+                        onValueChangeFinished()
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val ratio = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        onValueChange(valueRange.start + ratio * span)
+                    }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(24.dp)
+        ) {
+            val cy = size.height / 2f
+            val horizontalPad = 8.dp.toPx()
+            val trackStart = horizontalPad
+            val trackEnd = (size.width - horizontalPad).coerceAtLeast(trackStart)
+            val trackWidth = trackEnd - trackStart
+            val thumbX = trackStart + trackWidth * fraction
+
+            // Inactive dotted track
+            val dotSpacing = 7.dp.toPx()
+            val dotRadius = 1.4.dp.toPx()
+            var x = trackStart
+            while (x <= trackEnd) {
+                if (x > thumbX) {
+                    drawCircle(
+                        color = NothingBorder,
+                        radius = dotRadius,
+                        center = Offset(x, cy)
+                    )
+                }
+                x += dotSpacing
+            }
+
+            // Active thin Nothing Red line
+            if (thumbX > trackStart) {
+                drawLine(
+                    color = NothingRed,
+                    start = Offset(trackStart, cy),
+                    end = Offset(thumbX, cy),
+                    strokeWidth = 2.5.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+
+            // Crisp circular thumb (red dot with white ring)
+            val outerR = if (isDragging) 9.dp.toPx() else 7.dp.toPx()
+            val innerR = if (isDragging) 6.dp.toPx() else 4.5.dp.toPx()
+            drawCircle(color = NothingWhite, radius = outerR, center = Offset(thumbX, cy))
+            drawCircle(color = NothingRed, radius = innerR, center = Offset(thumbX, cy))
         }
     }
 }
