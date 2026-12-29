@@ -62,7 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.soundbridge.music.importer.AmazonMusicWebViewDialog
 import com.soundbridge.music.importer.MusicSource
-import com.soundbridge.music.ui.screens.DotMatrixVinylDisc
+import com.soundbridge.music.ui.screens.DotMatrixArtwork
 import com.soundbridge.music.ui.screens.ImportScreen
 import com.soundbridge.music.ui.screens.LibraryScreen
 import com.soundbridge.music.ui.screens.MiniPlayerBar
@@ -262,7 +262,10 @@ fun SoundBridgeApp(viewModel: MainViewModel) {
                 SourceBadge(source = track.source)
                 Spacer(Modifier.height(18.dp))
 
-                DotMatrixVinylDisc(isPlaying = track.isPlayableLocally && playerState.isPlaying)
+                DotMatrixArtwork(
+                    track = track,
+                    isPlaying = track.isPlayableLocally && playerState.isPlaying
+                )
 
                 Spacer(Modifier.height(20.dp))
                 Text(
