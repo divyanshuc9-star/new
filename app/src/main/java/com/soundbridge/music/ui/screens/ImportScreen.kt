@@ -14,13 +14,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Link
@@ -29,12 +33,15 @@ import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,24 +49,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.soundbridge.music.importer.MusicSource
 import com.soundbridge.music.importer.PlaylistUrlParser
+import com.soundbridge.music.ui.ImportStatus
 
 @Composable
 fun ImportScreen(
     isBusy: Boolean,
+    importStatus: ImportStatus?,
+    onDismissStatus: () -> Unit,
     onImportFile: (Uri, String) -> Unit,
     onImportUrl: (String, String?) -> Unit,
     onImportRawText: (String, String, MusicSource) -> Unit,
     onScanLocalAudio: () -> Unit,
     onRematchLocal: () -> Unit,
     onLoadSamples: () -> Unit,
+    onOpenPlaylists: () -> Unit,
     onPermissionDenied: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     var urlInput by remember { mutableStateOf("") }
     var playlistNameInput by remember { mutableStateOf("") }
     var pasteNameInput by remember { mutableStateOf("") }
@@ -102,6 +115,7 @@ fun ImportScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -117,6 +131,69 @@ fun ImportScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
+        if (importStatus != null) {
+            val containerColor = when {
+                importStatus.isError -> MaterialTheme.colorScheme.errorContainer
+                importStatus.isWarning -> MaterialTheme.colorScheme.secondaryContainer
+                else -> MaterialTheme.colorScheme.primaryContainer
+            }
+            val contentColor = when {
+                importStatus.isError -> MaterialTheme.colorScheme.onErrorContainer
+                importStatus.isWarning -> MaterialTheme.colorScheme.onSecondaryContainer
+                else -> MaterialTheme.colorScheme.onPrimaryContainer
+            }
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = containerColor),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (isBusy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = contentColor
+                            )
+                            Spacer(Modifier.width(10.dp))
+                        }
+                        Text(
+                            text = importStatus.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = contentColor,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (!isBusy) {
+                            IconButton(
+                                onClick = onDismissStatus,
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Dismiss",
+                                    tint = contentColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                    if (!isBusy && !importStatus.isError) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = onOpenPlaylists) {
+                                Text("View Playlists", color = contentColor)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // 1. Amazon Music / Streaming URL Link Import (also works via Share Sheet!)
         ImportCard(
             title = "Import Amazon Music / Playlist URL",
@@ -127,9 +204,24 @@ fun ImportScreen(
                 value = urlInput,
                 onValueChange = { urlInput = it },
                 label = { Text("Playlist or Track URL") },
-                placeholder = { Text("https://music.amazon.com/user-playlists/...") },
+                placeholder = { Text("Paste link here") },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
+                trailingIcon = {
+                    if (urlInput.isNotBlank()) {
+                        IconButton(onClick = { urlInput = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear URL")
+                        }
+                    } else {
+                        IconButton(onClick = {
+                            clipboard.getText()?.text?.trim()?.takeIf { it.isNotBlank() }?.let {
+                                urlInput = it
+                            }
+                        }) {
+                            Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste URL")
+                        }
+                    }
+                },
                 modifier = Modifier.fillMaxWidth()
             )
             if (urlInput.isNotBlank()) {
@@ -158,16 +250,24 @@ fun ImportScreen(
             Spacer(Modifier.height(10.dp))
             Button(
                 onClick = {
-                    onImportUrl(urlInput, playlistNameInput.takeIf { it.isNotBlank() })
-                    urlInput = ""
-                    playlistNameInput = ""
+                    val toImport = urlInput
+                    val customName = playlistNameInput.takeIf { it.isNotBlank() }
+                    onImportUrl(toImport, customName)
                 },
                 enabled = !isBusy && urlInput.isNotBlank(),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(Icons.Rounded.Link, contentDescription = null)
+                if (isBusy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                } else {
+                    Icon(Icons.Rounded.Link, contentDescription = null)
+                }
                 Spacer(Modifier.width(8.dp))
-                Text("Import & Link URL")
+                Text(if (isBusy) "Importing..." else "Import & Link URL")
             }
             Spacer(Modifier.height(8.dp))
             Text(
@@ -218,10 +318,25 @@ fun ImportScreen(
                 value = pasteTextInput,
                 onValueChange = { pasteTextInput = it },
                 label = { Text("Tracklist") },
-                placeholder = { Text("The Weeknd - Blinding Lights\nDua Lipa - Levitating\n... or paste CSV / M3U / JSON") },
+                placeholder = { Text("The Weeknd - Blinding Lights\nDua Lipa - Levitating") },
                 minLines = 4,
                 maxLines = 8,
                 shape = RoundedCornerShape(12.dp),
+                trailingIcon = {
+                    if (pasteTextInput.isNotBlank()) {
+                        IconButton(onClick = { pasteTextInput = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear tracklist")
+                        }
+                    } else {
+                        IconButton(onClick = {
+                            clipboard.getText()?.text?.trim()?.takeIf { it.isNotBlank() }?.let {
+                                pasteTextInput = it
+                            }
+                        }) {
+                            Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste tracklist")
+                        }
+                    }
+                },
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(10.dp))
@@ -229,8 +344,6 @@ fun ImportScreen(
                 onClick = {
                     val name = pasteNameInput.trim().ifBlank { "${pasteSource.displayName} Playlist" }
                     onImportRawText(name, pasteTextInput, pasteSource)
-                    pasteNameInput = ""
-                    pasteTextInput = ""
                 },
                 enabled = !isBusy && pasteTextInput.isNotBlank(),
                 modifier = Modifier.fillMaxWidth()

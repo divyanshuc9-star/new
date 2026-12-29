@@ -169,12 +169,15 @@ fun SoundBridgeApp(viewModel: MainViewModel) {
                 )
                 1 -> ImportScreen(
                     isBusy = uiState.isBusy,
+                    importStatus = uiState.importStatus,
+                    onDismissStatus = viewModel::clearImportStatus,
                     onImportFile = viewModel::importFile,
                     onImportUrl = viewModel::importUrl,
                     onImportRawText = viewModel::importFromRawText,
                     onScanLocalAudio = viewModel::scanLocalAudio,
                     onRematchLocal = viewModel::rematchLocalFiles,
                     onLoadSamples = viewModel::loadSampleImports,
+                    onOpenPlaylists = { selectedTab = 2 },
                     onPermissionDenied = viewModel::notify
                 )
                 2 -> PlaylistsScreen(

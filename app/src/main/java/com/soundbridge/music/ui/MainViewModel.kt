@@ -20,6 +20,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+data class ImportStatus(
+    val message: String,
+    val isError: Boolean = false,
+    val isWarning: Boolean = false
+)
+
 data class MainUiState(
     val tracks: List<TrackEntity> = emptyList(),
     val localTracks: List<TrackEntity> = emptyList(),
@@ -27,7 +33,8 @@ data class MainUiState(
     val selectedSourceFilter: MusicSource? = null,
     val searchQuery: String = "",
     val isBusy: Boolean = false,
-    val feedbackMessage: String? = null
+    val feedbackMessage: String? = null,
+    val importStatus: ImportStatus? = null
 )
 
 class MainViewModel(
@@ -39,6 +46,7 @@ class MainViewModel(
     private val _searchQuery = MutableStateFlow("")
     private val _isBusy = MutableStateFlow(false)
     private val _feedback = MutableStateFlow<String?>(null)
+    private val _importStatus = MutableStateFlow<ImportStatus?>(null)
     private val _requestedTab = MutableStateFlow<Int?>(null)
 
     private val urlExtractRegex = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
@@ -51,8 +59,8 @@ class MainViewModel(
         repository.observePlaylists(),
         _selectedSource,
         _searchQuery,
-        combine(_isBusy, _feedback) { busy, msg -> busy to msg }
-    ) { (tracks, localTracks), playlists, sourceFilter, query, (busy, feedback) ->
+        combine(_isBusy, _feedback, _importStatus) { busy, msg, status -> Triple(busy, msg, status) }
+    ) { (tracks, localTracks), playlists, sourceFilter, query, (busy, feedback, importStatus) ->
         val filtered = tracks.filter { track ->
             val matchesSource = sourceFilter == null || track.source == sourceFilter
             val matchesQuery = query.isBlank() ||
@@ -69,7 +77,8 @@ class MainViewModel(
             selectedSourceFilter = sourceFilter,
             searchQuery = query,
             isBusy = busy,
-            feedbackMessage = feedback
+            feedbackMessage = feedback,
+            importStatus = importStatus
         )
     }.stateIn(
         scope = viewModelScope,
@@ -87,6 +96,10 @@ class MainViewModel(
 
     fun clearFeedback() {
         _feedback.value = null
+    }
+
+    fun clearImportStatus() {
+        _importStatus.value = null
     }
 
     fun notify(message: String) {
@@ -153,7 +166,9 @@ class MainViewModel(
     fun scanLocalAudio() {
         runTask("Scanning local device audio...") {
             val (added, matched) = repository.scanLocalAudioAndMatch()
-            "Scanned $added new local tracks & auto-matched $matched imported songs."
+            val msg = "Scanned $added new local tracks & auto-matched $matched imported songs."
+            _importStatus.value = ImportStatus(msg, isWarning = added == 0 && matched == 0)
+            msg
         }
     }
 
@@ -161,7 +176,9 @@ class MainViewModel(
         runTask("Importing $displayName...") {
             val result = repository.importFromFileUri(uri, displayName)
             val warning = result.warnings.firstOrNull()?.let { "\n$it" }.orEmpty()
-            "Imported \"${result.playlistName}\" (${result.importedCount} tracks, ${result.matchedLocalCount} matched locally).$warning"
+            val msg = "Imported \"${result.playlistName}\" (${result.importedCount} tracks, ${result.matchedLocalCount} matched locally).$warning"
+            _importStatus.value = ImportStatus(msg, isWarning = result.importedCount == 0 || result.warnings.isNotEmpty())
+            msg
         }
     }
 
@@ -171,7 +188,9 @@ class MainViewModel(
         source: MusicSource = MusicSource.AMAZON_MUSIC
     ) {
         if (rawText.isBlank()) {
-            _feedback.value = "Paste a tracklist, CSV, M3U, or JSON first."
+            val msg = "Paste a tracklist, CSV, M3U, or JSON first."
+            _importStatus.value = ImportStatus(msg, isError = true)
+            _feedback.value = msg
             return
         }
         runTask("Importing tracklist...") {
@@ -181,23 +200,34 @@ class MainViewModel(
                 sourceHint = source
             )
             val warning = result.warnings.firstOrNull()?.let { "\n$it" }.orEmpty()
-            "Imported \"${result.playlistName}\" (${result.importedCount} tracks, ${result.matchedLocalCount} matched locally).$warning"
+            val msg = "Imported \"${result.playlistName}\" (${result.importedCount} tracks, ${result.matchedLocalCount} matched locally).$warning"
+            _importStatus.value = ImportStatus(msg, isWarning = result.importedCount == 0 || result.warnings.isNotEmpty())
+            msg
         }
     }
 
     fun importUrl(rawUrl: String, customName: String?) {
-        if (rawUrl.isBlank()) {
-            _feedback.value = "Paste an Amazon Music, Spotify, Apple Music, or YouTube Music URL first."
+        val trimmed = rawUrl.trim()
+        if (trimmed.isBlank()) {
+            val msg = "Paste an Amazon Music, Spotify, Apple Music, or YouTube Music URL first."
+            _importStatus.value = ImportStatus(msg, isError = true)
+            _feedback.value = msg
             return
         }
-        runTask("Importing playlist from URL...") {
-            val result = repository.importFromUrl(rawUrl, customName)
+        val extractedUrl = urlExtractRegex.find(trimmed)?.value?.trimEnd('.', ',', ')', ']') ?: trimmed
+        runTask("Fetching playlist from URL...") {
+            val result = repository.importFromUrl(extractedUrl, customName)
             val warning = result.warnings.firstOrNull()?.let { "\n$it" }.orEmpty()
-            if (result.importedCount > 0) {
+            val msg = if (result.importedCount > 0) {
                 "Imported \"${result.playlistName}\" (${result.importedCount} tracks, ${result.matchedLocalCount} matched locally).$warning"
             } else {
                 "Saved \"${result.playlistName}\" from ${result.source.displayName}.$warning"
             }
+            _importStatus.value = ImportStatus(
+                message = msg,
+                isWarning = result.importedCount == 0 || result.warnings.isNotEmpty()
+            )
+            msg
         }
     }
 
@@ -267,16 +297,21 @@ class MainViewModel(
 
     private fun runTask(initialMessage: String, block: suspend () -> String) {
         if (_isBusy.value) {
-            _feedback.value = "Another import or scan is already running. Please wait."
+            val msg = "Another import or scan is already running. Please wait."
+            _importStatus.value = ImportStatus(msg, isWarning = true)
+            _feedback.value = msg
             return
         }
         viewModelScope.launch {
             _isBusy.value = true
+            _importStatus.value = ImportStatus(initialMessage)
             _feedback.value = initialMessage
             try {
                 _feedback.value = block()
             } catch (e: Exception) {
-                _feedback.value = "Error: ${e.message ?: "Something went wrong"}"
+                val err = "Error: ${e.message ?: "Something went wrong"}"
+                _importStatus.value = ImportStatus(err, isError = true)
+                _feedback.value = err
             } finally {
                 _isBusy.value = false
             }
