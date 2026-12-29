@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.soundbridge.music.importer.AmazonMusicWebViewDialog
 import com.soundbridge.music.importer.MusicSource
 import com.soundbridge.music.ui.screens.DotMatrixVinylDisc
 import com.soundbridge.music.ui.screens.ImportScreen
@@ -83,6 +84,7 @@ fun SoundBridgeApp(viewModel: MainViewModel) {
     val uiState by viewModel.uiState.collectAsState()
     val playerState by viewModel.playerState.collectAsState()
     val requestedTab by viewModel.requestedTab.collectAsState()
+    val webViewTarget by viewModel.webViewTarget.collectAsState()
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showNowPlaying by remember { mutableStateOf(false) }
@@ -219,12 +221,25 @@ fun SoundBridgeApp(viewModel: MainViewModel) {
                     onPlayTrackInPlaylist = viewModel::playTrackInPlaylist,
                     onOpenSource = viewModel::openInSourceApp,
                     onOpenPlaylistUrl = viewModel::openPlaylistInSourceApp,
+                    onFetchTracksFromUrl = { playlist ->
+                        val url = playlist.sourceUrl ?: "https://music.amazon.in/"
+                        viewModel.openAmazonWebView(url, playlist.name)
+                    },
                     onManualMatchTrack = viewModel::manualMatchTrack,
                     onUnlinkTrack = viewModel::unlinkLocalMatch,
                     onDeletePlaylist = viewModel::deletePlaylist
                 )
             }
         }
+    }
+
+    webViewTarget?.let { target ->
+        AmazonMusicWebViewDialog(
+            initialUrl = target.url,
+            customPlaylistName = target.customName,
+            onDismiss = viewModel::dismissAmazonWebView,
+            onImportPlaylist = viewModel::importExtractedPlaylist
+        )
     }
 
     if (showNowPlaying && playerState.currentTrack != null) {

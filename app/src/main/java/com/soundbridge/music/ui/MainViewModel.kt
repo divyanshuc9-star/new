@@ -8,6 +8,7 @@ import com.soundbridge.music.data.LibraryRepository
 import com.soundbridge.music.data.PlaylistEntity
 import com.soundbridge.music.data.PlaylistWithTracks
 import com.soundbridge.music.data.TrackEntity
+import com.soundbridge.music.importer.ImportedPlaylist
 import com.soundbridge.music.importer.MusicSource
 import com.soundbridge.music.importer.PlaylistUrlParser
 import com.soundbridge.music.player.HybridPlaybackController
@@ -19,6 +20,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+data class WebViewImportTarget(
+    val url: String,
+    val customName: String? = null
+)
 
 data class ImportStatus(
     val message: String,
@@ -48,11 +54,13 @@ class MainViewModel(
     private val _feedback = MutableStateFlow<String?>(null)
     private val _importStatus = MutableStateFlow<ImportStatus?>(null)
     private val _requestedTab = MutableStateFlow<Int?>(null)
+    private val _webViewTarget = MutableStateFlow<WebViewImportTarget?>(null)
 
     private val urlExtractRegex = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
 
     val playerState: StateFlow<PlayerUiState> = playbackController.state
     val requestedTab: StateFlow<Int?> = _requestedTab.asStateFlow()
+    val webViewTarget: StateFlow<WebViewImportTarget?> = _webViewTarget.asStateFlow()
 
     val uiState: StateFlow<MainUiState> = combine(
         combine(repository.observeAllTracks(), repository.observeLocalTracks()) { all, local -> all to local },
@@ -206,6 +214,39 @@ class MainViewModel(
         }
     }
 
+    fun openAmazonWebView(url: String, customName: String? = null) {
+        val trimmed = url.trim()
+        val extracted = urlExtractRegex.find(trimmed)?.value?.trimEnd('.', ',', ')', ']') ?: trimmed
+        val safeUrl = if (extracted.startsWith("http://", ignoreCase = true) ||
+            extracted.startsWith("https://", ignoreCase = true)
+        ) extracted else "https://music.amazon.in/"
+        _webViewTarget.value = WebViewImportTarget(
+            url = safeUrl,
+            customName = customName?.trim()?.takeIf { it.isNotBlank() }
+        )
+    }
+
+    fun dismissAmazonWebView() {
+        _webViewTarget.value = null
+    }
+
+    fun importExtractedPlaylist(playlist: ImportedPlaylist) {
+        _webViewTarget.value = null
+        runTask("Saving \"${playlist.name}\" (${playlist.tracks.size} tracks)...") {
+            val result = repository.importPlaylist(playlist)
+            val warning = result.warnings.firstOrNull()?.let { "\n$it" }.orEmpty()
+            val msg = "Imported \"${result.playlistName}\" (${result.importedCount} tracks, ${result.matchedLocalCount} matched locally).$warning"
+            _importStatus.value = ImportStatus(
+                message = msg,
+                isWarning = result.importedCount == 0 || result.warnings.isNotEmpty()
+            )
+            if (result.importedCount > 0) {
+                _requestedTab.value = 2 // Jump straight to Playlists tab!
+            }
+            msg
+        }
+    }
+
     fun importUrl(rawUrl: String, customName: String?) {
         val trimmed = rawUrl.trim()
         if (trimmed.isBlank()) {
@@ -215,6 +256,19 @@ class MainViewModel(
             return
         }
         val extractedUrl = urlExtractRegex.find(trimmed)?.value?.trimEnd('.', ',', ')', ']') ?: trimmed
+        val detected = PlaylistUrlParser.detectSource(extractedUrl)
+
+        // Amazon Music is a JavaScript SPA: open the live WebView extractor so real tracks render
+        // and can be imported directly (also allows signing in for private playlists).
+        if (detected == MusicSource.AMAZON_MUSIC) {
+            _importStatus.value = ImportStatus(
+                message = "Opening Amazon Music live reader to extract tracks...",
+                isWarning = false
+            )
+            openAmazonWebView(extractedUrl, customName)
+            return
+        }
+
         runTask("Fetching playlist from URL...") {
             val result = repository.importFromUrl(extractedUrl, customName)
             val warning = result.warnings.firstOrNull()?.let { "\n$it" }.orEmpty()

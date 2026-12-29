@@ -144,6 +144,20 @@ class LibraryRepository(
     }
 
     /**
+     * Persists a playlist already extracted via the in-app Amazon Music WebView metadata reader
+     * and auto-matches tracks against local device audio files.
+     */
+    suspend fun importPlaylist(playlist: ImportedPlaylist): ImportResult =
+        withContext(Dispatchers.IO) {
+            val warnings = if (playlist.tracks.isEmpty()) {
+                listOf("No tracks were extracted from \"${playlist.name}\".")
+            } else {
+                emptyList()
+            }
+            persistImportedPlaylist(playlist, warnings = warnings)
+        }
+
+    /**
      * Parses a streaming playlist URL. For Amazon Music URLs, performs a best-effort public
      * metadata fetch via [AmazonMusicMetadataFetcher] (OpenGraph / JSON-LD) and auto-matches
      * extracted tracks to local device audio. Falls back gracefully with clear DRM-respecting

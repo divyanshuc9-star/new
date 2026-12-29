@@ -66,6 +66,7 @@ fun PlaylistsScreen(
     onPlayTrackInPlaylist: (PlaylistWithTracks, TrackEntity) -> Unit,
     onOpenSource: (TrackEntity) -> Unit,
     onOpenPlaylistUrl: (PlaylistEntity) -> Unit,
+    onFetchTracksFromUrl: (PlaylistEntity) -> Unit,
     onManualMatchTrack: (Long, String) -> Unit,
     onUnlinkTrack: (Long) -> Unit,
     onDeletePlaylist: (Long) -> Unit
@@ -133,6 +134,7 @@ fun PlaylistsScreen(
                         onPlayTrack = { track -> onPlayTrackInPlaylist(item, track) },
                         onOpenSource = onOpenSource,
                         onOpenPlaylistUrl = { onOpenPlaylistUrl(item.playlist) },
+                        onFetchTracksFromUrl = { onFetchTracksFromUrl(item.playlist) },
                         onRequestManualMatch = { track -> trackToMatch = track },
                         onUnlinkTrack = onUnlinkTrack,
                         onRequestDelete = { pendingDeletePlaylist = item.playlist }
@@ -197,6 +199,7 @@ private fun PlaylistCard(
     onPlayTrack: (TrackEntity) -> Unit,
     onOpenSource: (TrackEntity) -> Unit,
     onOpenPlaylistUrl: () -> Unit,
+    onFetchTracksFromUrl: () -> Unit,
     onRequestManualMatch: (TrackEntity) -> Unit,
     onUnlinkTrack: (Long) -> Unit,
     onRequestDelete: () -> Unit
@@ -277,21 +280,36 @@ private fun PlaylistCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Button(
-                    onClick = onPlayPlaylist,
-                    enabled = item.localMatchedCount > 0,
-                    shape = RoundedCornerShape(999.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        if (item.localMatchedCount > 0) "PLAY (${item.localMatchedCount})"
-                        else "NO LOCAL",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
+                if (orderedTracks.isEmpty() && item.playlist.source == MusicSource.AMAZON_MUSIC && !item.playlist.sourceUrl.isNullOrBlank()) {
+                    Button(
+                        onClick = onFetchTracksFromUrl,
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            "FETCH TRACKS",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = onPlayPlaylist,
+                        enabled = item.localMatchedCount > 0,
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            if (item.localMatchedCount > 0) "PLAY (${item.localMatchedCount})"
+                            else "NO LOCAL",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
                 }
 
                 if (!item.playlist.sourceUrl.isNullOrBlank()) {
