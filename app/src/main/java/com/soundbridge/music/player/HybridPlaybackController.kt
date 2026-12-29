@@ -138,7 +138,7 @@ class HybridPlaybackController(private val context: Context) {
     }
 
     fun playTrack(track: TrackEntity) {
-        if (track.isPlayableLocally && !track.localContentUri.isNullOrBlank()) {
+        if (track.isPlayableInApp) {
             playQueue(listOf(track), startIndex = 0)
         } else {
             // Stay inside SoundBridge — never auto-redirect to Amazon Music / Spotify.
@@ -159,10 +159,10 @@ class HybridPlaybackController(private val context: Context) {
     }
 
     fun playQueue(tracks: List<TrackEntity>, startIndex: Int = 0) {
-        val playable = tracks.filter { it.isPlayableLocally && !it.localContentUri.isNullOrBlank() }
+        val playable = tracks.filter { it.isPlayableInApp }
         if (playable.isEmpty()) {
             _state.update {
-                it.copy(statusBanner = "No locally matched tracks in this playlist yet.")
+                it.copy(statusBanner = "No locally matched tracks or direct streams in this playlist yet.")
             }
             return
         }
@@ -178,7 +178,7 @@ class HybridPlaybackController(private val context: Context) {
             playbackMode = PlaybackMode.LOCAL_MEDIA3,
             positionMs = 0L,
             durationMs = initialTrack.durationMs,
-            statusBanner = null
+            statusBanner = if (initialTrack.isDirectStream) "STREAMING // MEDIA3" else null
         )
 
         val controller = mediaController
@@ -198,7 +198,7 @@ class HybridPlaybackController(private val context: Context) {
         val mediaItems = playable.map { track ->
             MediaItem.Builder()
                 .setMediaId(track.id.toString())
-                .setUri(Uri.parse(track.localContentUri.orEmpty()))
+                .setUri(Uri.parse(track.playableUri.orEmpty()))
                 .setMediaMetadata(
                     MediaMetadata.Builder()
                         .setTitle(track.title)
@@ -306,7 +306,7 @@ class HybridPlaybackController(private val context: Context) {
         val current = _state.value
         if (current.playbackMode == PlaybackMode.LOCAL_MEDIA3 && controller != null) {
             if (controller.isPlaying) controller.pause() else controller.play()
-        } else if (current.currentTrack?.isPlayableLocally == true) {
+        } else if (current.currentTrack?.isPlayableInApp == true) {
             current.currentTrack?.let { playQueue(listOf(it), startIndex = 0) }
         } else {
             _state.update {

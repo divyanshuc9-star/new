@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.soundbridge.music.importer.MusicSource
 import com.soundbridge.music.importer.PlaylistUrlParser
@@ -77,6 +78,8 @@ fun ImportScreen(
     onImportFile: (Uri, String) -> Unit,
     onImportUrl: (String, String?) -> Unit,
     onImportRawText: (String, String, MusicSource) -> Unit,
+    onAddDirectStream: (String, String?, String?) -> Unit,
+    onSyncSelfHosted: (String, String, String) -> Unit,
     onScanLocalAudio: () -> Unit,
     onRematchLocal: () -> Unit,
     onLoadSamples: () -> Unit,
@@ -87,6 +90,12 @@ fun ImportScreen(
     val clipboard = LocalClipboardManager.current
     var urlInput by remember { mutableStateOf("") }
     var playlistNameInput by remember { mutableStateOf("") }
+    var streamUrlInput by remember { mutableStateOf("") }
+    var streamTitleInput by remember { mutableStateOf("") }
+    var streamArtistInput by remember { mutableStateOf("") }
+    var serverUrlInput by remember { mutableStateOf("") }
+    var serverUserInput by remember { mutableStateOf("") }
+    var serverPassInput by remember { mutableStateOf("") }
     var pasteNameInput by remember { mutableStateOf("") }
     var pasteTextInput by remember { mutableStateOf("") }
     var pasteSource by remember { mutableStateOf(MusicSource.AMAZON_MUSIC) }
@@ -315,9 +324,140 @@ fun ImportScreen(
             )
         }
 
-        // 02 // Paste Tracklist
+        // 02 // Direct Audio Stream URL
         NothingImportCard(
-            code = "02 // TEXT / CSV / M3U / JSON",
+            code = "02 // DIRECT STREAM URL",
+            showRedDot = true,
+            subtitle = "Play MP3, FLAC, M4A, OGG, WAV, or HLS (.m3u8) URLs directly inside Media3."
+        ) {
+            OutlinedTextField(
+                value = streamUrlInput,
+                onValueChange = { streamUrlInput = it },
+                label = { Text("AUDIO STREAM URL", style = MaterialTheme.typography.labelSmall) },
+                placeholder = { Text("https://.../song.mp3 or .m3u8", style = MaterialTheme.typography.labelSmall) },
+                singleLine = true,
+                shape = RoundedCornerShape(999.dp),
+                colors = fieldColors,
+                trailingIcon = {
+                    if (streamUrlInput.isNotBlank()) {
+                        IconButton(onClick = { streamUrlInput = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear stream URL", tint = NothingMuted)
+                        }
+                    } else {
+                        IconButton(onClick = {
+                            clipboard.getText()?.text?.trim()?.takeIf { it.isNotBlank() }?.let {
+                                streamUrlInput = it
+                            }
+                        }) {
+                            Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste stream URL", tint = NothingWhite)
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = streamTitleInput,
+                    onValueChange = { streamTitleInput = it },
+                    label = { Text("TITLE (OPT)", style = MaterialTheme.typography.labelSmall) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(999.dp),
+                    colors = fieldColors,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = streamArtistInput,
+                    onValueChange = { streamArtistInput = it },
+                    label = { Text("ARTIST (OPT)", style = MaterialTheme.typography.labelSmall) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(999.dp),
+                    colors = fieldColors,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Button(
+                onClick = {
+                    onAddDirectStream(
+                        streamUrlInput,
+                        streamTitleInput.takeIf { it.isNotBlank() },
+                        streamArtistInput.takeIf { it.isNotBlank() }
+                    )
+                },
+                enabled = !isBusy && streamUrlInput.isNotBlank(),
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.Link, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("PLAY & SAVE STREAM →", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        // 03 // Self-Hosted Server (Subsonic / Navidrome)
+        NothingImportCard(
+            code = "03 // SELF-HOSTED SERVER",
+            showRedDot = false,
+            subtitle = "Connect Navidrome, Subsonic, Airsonic, or Gonic to stream your own library directly."
+        ) {
+            OutlinedTextField(
+                value = serverUrlInput,
+                onValueChange = { serverUrlInput = it },
+                label = { Text("SERVER URL", style = MaterialTheme.typography.labelSmall) },
+                placeholder = { Text("https://music.yourdomain.com", style = MaterialTheme.typography.labelSmall) },
+                singleLine = true,
+                shape = RoundedCornerShape(999.dp),
+                colors = fieldColors,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = serverUserInput,
+                    onValueChange = { serverUserInput = it },
+                    label = { Text("USERNAME", style = MaterialTheme.typography.labelSmall) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(999.dp),
+                    colors = fieldColors,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = serverPassInput,
+                    onValueChange = { serverPassInput = it },
+                    label = { Text("PASSWORD", style = MaterialTheme.typography.labelSmall) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(999.dp),
+                    colors = fieldColors,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = {
+                    onSyncSelfHosted(serverUrlInput, serverUserInput, serverPassInput)
+                },
+                enabled = !isBusy && serverUrlInput.isNotBlank() && serverUserInput.isNotBlank() && serverPassInput.isNotBlank(),
+                shape = RoundedCornerShape(999.dp),
+                border = BorderStroke(1.dp, NothingBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.Sync, contentDescription = null, tint = NothingWhite)
+                Spacer(Modifier.width(8.dp))
+                Text("CONNECT & SYNC LIBRARY", style = MaterialTheme.typography.labelSmall, color = NothingWhite)
+            }
+        }
+
+        // 04 // Paste Tracklist
+        NothingImportCard(
+            code = "04 // TEXT / CSV / M3U / JSON",
             showRedDot = false,
             subtitle = "Auto-detects 'Artist - Title' lines, CSV/TSV, M3U8, or JSON."
         ) {

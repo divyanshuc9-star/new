@@ -11,6 +11,7 @@ import com.soundbridge.music.data.TrackEntity
 import com.soundbridge.music.importer.ImportedPlaylist
 import com.soundbridge.music.importer.MusicSource
 import com.soundbridge.music.importer.PlaylistUrlParser
+import com.soundbridge.music.importer.SubsonicServerConfig
 import com.soundbridge.music.player.HybridPlaybackController
 import com.soundbridge.music.player.PlayerUiState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -247,16 +248,69 @@ class MainViewModel(
         }
     }
 
+    fun addDirectStream(
+        rawUrl: String,
+        title: String? = null,
+        artist: String? = null,
+        playNow: Boolean = true
+    ) {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isBlank()) {
+            val msg = "Paste a direct audio URL (.mp3, .flac, .m4a, .ogg, .wav, .m3u8) first."
+            _importStatus.value = ImportStatus(msg, isError = true)
+            _feedback.value = msg
+            return
+        }
+        val extracted = urlExtractRegex.find(trimmed)?.value?.trimEnd('.', ',', ')', ']') ?: trimmed
+        runTask("Adding direct audio stream...") {
+            val track = repository.addDirectStreamTrack(extracted, title, artist)
+            if (playNow) playbackController.playTrack(track)
+            val msg = "Added stream \"${track.title}\" — playing directly in Media3!"
+            _importStatus.value = ImportStatus(msg)
+            msg
+        }
+    }
+
+    fun syncSelfHostedServer(
+        serverUrl: String,
+        username: String,
+        password: String
+    ) {
+        if (serverUrl.isBlank() || username.isBlank() || password.isBlank()) {
+            val msg = "Enter server URL, username, and password to connect."
+            _importStatus.value = ImportStatus(msg, isError = true)
+            _feedback.value = msg
+            return
+        }
+        runTask("Connecting to self-hosted server...") {
+            val config = SubsonicServerConfig(
+                serverUrl = serverUrl,
+                username = username,
+                password = password
+            )
+            val (playlistCount, trackCount, version) = repository.syncSelfHostedServer(config)
+            val msg = "Connected (Subsonic v$version): synced $playlistCount playlists & $trackCount streamable tracks!"
+            _importStatus.value = ImportStatus(msg, isWarning = trackCount == 0)
+            if (trackCount > 0) _requestedTab.value = 0
+            msg
+        }
+    }
+
     fun importUrl(rawUrl: String, customName: String?) {
         val trimmed = rawUrl.trim()
         if (trimmed.isBlank()) {
-            val msg = "Paste an Amazon Music, Spotify, Apple Music, or YouTube Music URL first."
+            val msg = "Paste an Amazon Music, Spotify, Apple Music, YouTube Music, or direct stream URL first."
             _importStatus.value = ImportStatus(msg, isError = true)
             _feedback.value = msg
             return
         }
         val extractedUrl = urlExtractRegex.find(trimmed)?.value?.trimEnd('.', ',', ')', ']') ?: trimmed
         val detected = PlaylistUrlParser.detectSource(extractedUrl)
+
+        if (detected == MusicSource.STREAM) {
+            addDirectStream(extractedUrl, title = customName, artist = null, playNow = true)
+            return
+        }
 
         // Amazon Music is a JavaScript SPA: open the live WebView extractor so real tracks render
         // and can be imported directly (also allows signing in for private playlists).

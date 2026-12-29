@@ -28,6 +28,28 @@ object PlaylistUrlParser {
     private val amazonShortLinkRegex = Regex("""(?:^|://|\b)(?:amzn\.to|amzn\.eu|a\.co)/([A-Za-z0-9]+)""", RegexOption.IGNORE_CASE)
     private val appleRegex = Regex("""music\.apple\.com/[a-z-]+/(playlist|album|song)/[^/]+/([A-Za-z0-9.]+)""")
     private val youtubeRegex = Regex("""(?:music\.)?youtube\.com/(?:playlist\?list=|watch\?v=)([A-Za-z0-9_-]+)""")
+    private val directAudioExtRegex = Regex("""\.(?:mp3|flac|m4a|aac|ogg|oga|opus|wav|m3u8)(?:[?#]|$)""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Returns true when [url] points directly to an audio file, HLS playlist, or Subsonic/Navidrome
+     * stream endpoint that Media3/ExoPlayer can play natively inside SoundBridge.
+     */
+    fun isDirectAudioUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val trimmed = url.trim()
+        if (!trimmed.startsWith("http://", ignoreCase = true) &&
+            !trimmed.startsWith("https://", ignoreCase = true)
+        ) return false
+        val lower = trimmed.lowercase()
+        // Never treat walled-garden web pages as direct audio streams
+        if ("music.amazon." in lower || "open.spotify.com" in lower || "music.apple.com" in lower) {
+            return false
+        }
+        return directAudioExtRegex.containsMatchIn(lower) ||
+            "/rest/stream" in lower ||
+            "/stream?" in lower ||
+            "/audio/" in lower
+    }
 
     fun detectSource(url: String): MusicSource {
         val lower = url.trim().lowercase()
@@ -36,6 +58,7 @@ object PlaylistUrlParser {
             "music.amazon." in lower || "amazon." in lower || amazonShortLinkRegex.containsMatchIn(lower) -> MusicSource.AMAZON_MUSIC
             "music.apple.com" in lower -> MusicSource.APPLE_MUSIC
             "music.youtube.com" in lower || "youtube.com" in lower || "youtu.be" in lower -> MusicSource.YOUTUBE_MUSIC
+            isDirectAudioUrl(url) -> MusicSource.STREAM
             else -> MusicSource.UNKNOWN
         }
     }

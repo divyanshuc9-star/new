@@ -62,8 +62,9 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
 
-    // Media3 / ExoPlayer for hybrid local playback + background media session
+    // Media3 / ExoPlayer for hybrid local + direct stream playback + background media session
     implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.common)
 

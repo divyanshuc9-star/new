@@ -13,6 +13,7 @@ enum class MusicSource(
     AMAZON_MUSIC("Amazon Music", "Amazon", "com.amazon.mp3"),
     APPLE_MUSIC("Apple Music", "Apple", "com.apple.android.music"),
     YOUTUBE_MUSIC("YouTube Music", "YouTube", "com.google.android.apps.youtube.music"),
+    STREAM("Direct Stream", "Stream", null),
     UNKNOWN("Imported", "Imported", null);
 
     companion object {
@@ -24,6 +25,7 @@ enum class MusicSource(
                 "amazon" in value -> AMAZON_MUSIC
                 "apple" in value -> APPLE_MUSIC
                 "youtube" in value || "youtu.be" in value -> YOUTUBE_MUSIC
+                "stream" in value || "subsonic" in value || "navidrome" in value || "self" in value -> STREAM
                 "local" in value || "device" in value -> LOCAL
                 else -> UNKNOWN
             }

@@ -8,6 +8,7 @@ import androidx.room.Junction
 import androidx.room.PrimaryKey
 import androidx.room.Relation
 import com.soundbridge.music.importer.MusicSource
+import com.soundbridge.music.importer.PlaylistUrlParser
 
 @Entity(
     tableName = "tracks",
@@ -31,6 +32,16 @@ data class TrackEntity(
 ) {
     val isPlayableLocally: Boolean
         get() = !localContentUri.isNullOrBlank()
+
+    val isDirectStream: Boolean
+        get() = localContentUri.isNullOrBlank() && PlaylistUrlParser.isDirectAudioUrl(sourceUri)
+
+    val playableUri: String?
+        get() = localContentUri?.takeIf { it.isNotBlank() }
+            ?: sourceUri?.takeIf { PlaylistUrlParser.isDirectAudioUrl(it) }
+
+    val isPlayableInApp: Boolean
+        get() = !playableUri.isNullOrBlank()
 }
 
 @Entity(tableName = "playlists")

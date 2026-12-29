@@ -31,6 +31,7 @@ fun MusicSource.accentColor(): Color = when (this) {
     MusicSource.SPOTIFY -> NothingWhite
     MusicSource.APPLE_MUSIC -> NothingRed
     MusicSource.YOUTUBE_MUSIC -> NothingRed
+    MusicSource.STREAM -> NothingRed
     MusicSource.UNKNOWN -> NothingMuted
 }
 

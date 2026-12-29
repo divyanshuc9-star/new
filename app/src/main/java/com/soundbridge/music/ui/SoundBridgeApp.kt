@@ -203,7 +203,7 @@ fun SoundBridgeApp(viewModel: MainViewModel) {
                     onSelectSource = viewModel::setSourceFilter,
                     onPlayTrack = { track ->
                         viewModel.playTrack(track)
-                        if (!track.isPlayableLocally) showNowPlaying = true
+                        if (!track.isPlayableInApp) showNowPlaying = true
                     },
                     onOpenSource = { track ->
                         viewModel.playTrack(track)
@@ -219,6 +219,10 @@ fun SoundBridgeApp(viewModel: MainViewModel) {
                     onImportFile = viewModel::importFile,
                     onImportUrl = viewModel::importUrl,
                     onImportRawText = viewModel::importFromRawText,
+                    onAddDirectStream = { url, title, artist ->
+                        viewModel.addDirectStream(url, title, artist, playNow = true)
+                    },
+                    onSyncSelfHosted = viewModel::syncSelfHostedServer,
                     onScanLocalAudio = viewModel::scanLocalAudio,
                     onRematchLocal = viewModel::rematchLocalFiles,
                     onLoadSamples = viewModel::loadSampleImports,
@@ -276,7 +280,7 @@ fun SoundBridgeApp(viewModel: MainViewModel) {
 
                 DotMatrixArtwork(
                     track = track,
-                    isPlaying = track.isPlayableLocally && playerState.isPlaying
+                    isPlaying = track.isPlayableInApp && playerState.isPlaying
                 )
 
                 Spacer(Modifier.height(20.dp))
@@ -289,14 +293,20 @@ fun SoundBridgeApp(viewModel: MainViewModel) {
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "${track.artist.uppercase()} // ${if (track.isPlayableLocally) "LOCAL MATCH" else "APP HANDOFF"}",
+                    text = "${track.artist.uppercase()} // ${
+                        when {
+                            track.isPlayableLocally -> "LOCAL MATCH"
+                            track.isDirectStream -> "DIRECT STREAM"
+                            else -> "NO LOCAL FILE"
+                        }
+                    }",
                     style = MaterialTheme.typography.labelSmall,
                     color = NothingMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
 
-                if (playerState.durationMs > 0 && track.isPlayableLocally) {
+                if (playerState.durationMs > 0 && track.isPlayableInApp) {
                     Spacer(Modifier.height(16.dp))
                     Slider(
                         value = displayedPositionMs.toFloat().coerceIn(0f, playerState.durationMs.toFloat()),
@@ -325,7 +335,7 @@ fun SoundBridgeApp(viewModel: MainViewModel) {
                 }
 
                 Spacer(Modifier.height(20.dp))
-                if (track.isPlayableLocally) {
+                if (track.isPlayableInApp) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(18.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -386,7 +396,7 @@ fun SoundBridgeApp(viewModel: MainViewModel) {
                     Spacer(Modifier.height(10.dp))
                 }
 
-                if (track.source != MusicSource.LOCAL) {
+                if (track.source != MusicSource.LOCAL && track.source != MusicSource.STREAM) {
                     OutlinedButton(
                         onClick = { viewModel.openInSourceApp(track) },
                         shape = RoundedCornerShape(999.dp),

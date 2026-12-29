@@ -63,8 +63,8 @@ fun LibraryScreen(
     onNavigateToImport: () -> Unit
 ) {
     val totalCount = uiState.tracks.size
-    val localMatchedCount = uiState.tracks.count { it.isPlayableLocally }
-    val matchRatio = if (totalCount == 0) 0f else localMatchedCount.toFloat() / totalCount.toFloat()
+    val playableCount = uiState.tracks.count { it.isPlayableInApp }
+    val matchRatio = if (totalCount == 0) 0f else playableCount.toFloat() / totalCount.toFloat()
 
     Column(
         modifier = Modifier
@@ -148,6 +148,7 @@ fun LibraryScreen(
             val filters: List<Pair<MusicSource?, String>> = listOf(
                 null to "ALL",
                 MusicSource.LOCAL to "LOCAL",
+                MusicSource.STREAM to "STREAM",
                 MusicSource.AMAZON_MUSIC to "AMAZON",
                 MusicSource.SPOTIFY to "SPOTIFY",
                 MusicSource.APPLE_MUSIC to "APPLE",
@@ -192,9 +193,9 @@ fun LibraryScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text("LOCAL", style = MaterialTheme.typography.labelSmall, color = NothingMuted)
+                        Text("PLAYABLE", style = MaterialTheme.typography.labelSmall, color = NothingMuted)
                         Text(
-                            "%02d/%02d".format(localMatchedCount, totalCount),
+                            "%02d/%02d".format(playableCount, totalCount),
                             style = MaterialTheme.typography.titleMedium,
                             color = NothingWhite
                         )

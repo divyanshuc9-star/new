@@ -448,7 +448,7 @@ fun TrackRow(
                 LedDot(
                     color = when {
                         isCurrent -> NothingRed
-                        track.isPlayableLocally -> NothingRed
+                        track.isPlayableInApp -> NothingRed
                         else -> NothingMuted.copy(alpha = 0.55f)
                     },
                     size = 7.dp,
@@ -483,7 +483,7 @@ fun TrackRow(
 
             Column(
                 horizontalAlignment = Alignment.End,
-                modifier = Modifier.clickable(onClick = if (track.isPlayableLocally) onPlay else onOpenSource)
+                modifier = Modifier.clickable(onClick = if (track.isPlayableInApp) onPlay else onOpenSource)
             ) {
                 if (track.durationMs > 0) {
                     Text(
@@ -493,9 +493,13 @@ fun TrackRow(
                     )
                 }
                 Text(
-                    text = if (track.isPlayableLocally) "LOCAL" else "LINK ↗",
+                    text = when {
+                        track.isPlayableLocally -> "LOCAL"
+                        track.isDirectStream -> "STREAM"
+                        else -> "LINK ↗"
+                    },
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (track.isPlayableLocally) NothingWhite else NothingMuted
+                    color = if (track.isPlayableInApp) NothingWhite else NothingMuted
                 )
             }
         }
@@ -538,7 +542,7 @@ fun MiniPlayerBar(
                     contentAlignment = Alignment.Center
                 ) {
                     LedDot(
-                        color = if (playerState.isPlaying || !track.isPlayableLocally) NothingRed else NothingMuted,
+                        color = if (playerState.isPlaying || track.isPlayableInApp) NothingRed else NothingMuted,
                         size = 8.dp,
                         pulsing = playerState.isPlaying
                     )
@@ -554,7 +558,13 @@ fun MiniPlayerBar(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = (playerState.statusBanner ?: "${track.artist} // ${if (track.isPlayableLocally) "LOCAL" else "LINK"}").uppercase(),
+                        text = (playerState.statusBanner ?: "${track.artist} // ${
+                            when {
+                                track.isPlayableLocally -> "LOCAL"
+                                track.isDirectStream -> "STREAM"
+                                else -> "UNMATCHED"
+                            }
+                        }").uppercase(),
                         style = MaterialTheme.typography.labelSmall,
                         color = NothingMuted,
                         maxLines = 1,
@@ -572,8 +582,8 @@ fun MiniPlayerBar(
                 ) {
                     Icon(
                         imageVector = when {
-                            track.isPlayableLocally && playerState.isPlaying -> Icons.Rounded.Pause
-                            track.isPlayableLocally -> Icons.Rounded.PlayArrow
+                            track.isPlayableInApp && playerState.isPlaying -> Icons.Rounded.Pause
+                            track.isPlayableInApp -> Icons.Rounded.PlayArrow
                             else -> Icons.Rounded.OpenInNew
                         },
                         contentDescription = "Play or open track",

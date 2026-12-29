@@ -11,6 +11,8 @@ import com.soundbridge.music.importer.LocalAudioScanner
 import com.soundbridge.music.importer.MusicSource
 import com.soundbridge.music.importer.PlaylistParsers
 import com.soundbridge.music.importer.PlaylistUrlParser
+import com.soundbridge.music.importer.SelfHostedClient
+import com.soundbridge.music.importer.SubsonicServerConfig
 import com.soundbridge.music.importer.TrackMatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -155,6 +157,70 @@ class LibraryRepository(
                 emptyList()
             }
             persistImportedPlaylist(playlist, warnings = warnings)
+        }
+
+    /**
+     * Adds a direct HTTP/HTTPS audio stream URL (MP3, FLAC, M4A, AAC, OGG, WAV, OPUS, HLS .m3u8)
+     * so Media3/ExoPlayer plays it natively inside SoundBridge.
+     */
+    suspend fun addDirectStreamTrack(
+        rawUrl: String,
+        title: String? = null,
+        artist: String? = null
+    ): TrackEntity = withContext(Dispatchers.IO) {
+        val url = rawUrl.trim()
+        require(url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) {
+            "Enter a valid http:// or https:// audio stream URL."
+        }
+        val inferredTitle = url.substringBefore('?').substringBefore('#')
+            .substringAfterLast('/')
+            .substringBeforeLast('.')
+            .replace('_', ' ')
+            .replace('-', ' ')
+            .trim()
+            .ifBlank { "Live Audio Stream" }
+        val finalTitle = title?.trim()?.takeIf { it.isNotBlank() } ?: inferredTitle
+        val finalArtist = artist?.trim()?.takeIf { it.isNotBlank() } ?: "Direct Stream"
+
+        val existing = dao.findTrackByTitleAndArtist(finalTitle, finalArtist)
+        val entity = TrackEntity(
+            id = existing?.id ?: 0,
+            title = finalTitle,
+            artist = finalArtist,
+            album = "Direct Stream",
+            source = MusicSource.STREAM,
+            sourceUri = url,
+            localContentUri = existing?.localContentUri,
+            matchConfidence = existing?.matchConfidence ?: 1.0f
+        )
+        val insertedId = dao.insertTrack(entity)
+        entity.copy(id = if (insertedId > 0L) insertedId else entity.id)
+    }
+
+    /**
+     * Connects to a self-hosted Subsonic / OpenSubsonic / Navidrome server, imports playlists
+     * and library songs with authenticated `/rest/stream.view` URLs for native Media3 playback.
+     */
+    suspend fun syncSelfHostedServer(config: SubsonicServerConfig): Triple<Int, Int, String> =
+        withContext(Dispatchers.IO) {
+            val result = SelfHostedClient.syncServer(config)
+            var totalTracks = 0
+            for (playlist in result.playlists) {
+                val res = persistImportedPlaylist(playlist)
+                totalTracks += res.importedCount
+            }
+            if (result.libraryTracks.isNotEmpty()) {
+                val libraryPlaylist = ImportedPlaylist(
+                    name = "Self-Hosted Library",
+                    description = "Synced from ${SelfHostedClient.normalizeBaseUrl(config.serverUrl)}",
+                    source = MusicSource.STREAM,
+                    sourceUrl = SelfHostedClient.normalizeBaseUrl(config.serverUrl),
+                    tracks = result.libraryTracks
+                )
+                val res = persistImportedPlaylist(libraryPlaylist)
+                totalTracks += res.importedCount
+            }
+            Triple(result.playlists.size, totalTracks, result.serverVersion)
         }
 
     /**
